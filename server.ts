@@ -72,7 +72,17 @@ const SESSIONS_FILE = path.join(DATA_DIR, 'aibase-sessions.enc.json');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
 const DEMO_DIR = path.resolve(ROOT_DIR, 'demo');
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+} catch (err) {
+  console.error(
+    `[AIbase] 致命错误：数据目录 ${DATA_DIR} 不可写（当前 UID=${process.getuid?.() ?? 'unknown'}）。` +
+      `若使用 1Panel / Docker 挂载 ./data:/app/data，请确认目录权限（chown -R 1000:1000 ./data）或使用最新包含 docker-entrypoint.sh 的镜像。`,
+    err instanceof Error ? err.message : err
+  );
+  process.exit(1);
+}
 const masterKeyInfo = resolveMasterKey(DATA_DIR);
 if (IS_PROD && masterKeyInfo.source !== 'env') {
   console.warn('[AIbase] 建议在生产环境配置 AIBASE_MASTER_KEY 环境变量以托管凭据主密钥');
@@ -2734,7 +2744,8 @@ async function startServer() {
   // =========================================================================
   // 6. 生产静态前端托管（dist/）或开发态 Vite 中间件
   // =========================================================================
-  if (IS_PROD && fs.existsSync(DIST_DIR)) {
+  const hasDistBuild = fs.existsSync(path.join(DIST_DIR, 'index.html'));
+  const mountProdStatic = () => {
     app.use(
       '/assets',
       express.static(path.join(DIST_DIR, 'assets'), {
@@ -2744,22 +2755,41 @@ async function startServer() {
     );
     app.use(express.static(DIST_DIR));
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/v1/') || req.path.startsWith('/demo')) {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/v1/') ||
+        req.path.startsWith('/demo') ||
+        req.path.startsWith('/assets/')
+      ) {
         return next();
       }
       res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
+  };
+
+  if (IS_PROD && hasDistBuild) {
+    mountProdStatic();
   } else {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        allowedHosts: true,
-        hmr: false,
-      },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          allowedHosts: true,
+          hmr: false,
+        },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } catch (viteErr) {
+      if (hasDistBuild) {
+        console.warn('[AIbase] 未检测到开发依赖 vite，已自动切换为托管生产静态产物 dist/');
+        mountProdStatic();
+      } else {
+        throw viteErr;
+      }
+    }
   }
 
   const server = app.listen(PORT, HOST, () => {

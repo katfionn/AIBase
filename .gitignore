@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Production build outputs (built cleanly in CI / Docker; static demo/ stays tracked intentionally)
+dist/
+
+# Local runtime data, SQLite databases, encryption keys, and encrypted sessions
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.master.key
+
+# Local environment & secret files
+.env
+.env.*
+!.env.example
+!deploy/.env.production.example
+
+# Test, browser automation, and IDE/platform caches
+.playwright-cli/
+.aistudio/
+coverage/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

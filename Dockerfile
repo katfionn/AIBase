@@ -24,6 +24,9 @@ ENV DATA_DIR=/app/data
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund
 
+# 安装 su-exec 以在启动时自动修复宿主机挂载目录 ./data 权限并安全降权为非 root 用户 node 运行
+RUN apk add --no-cache su-exec
+
 # 复制生产前端编译产物与完整服务端运行代码（严禁复制 demo/ 或 seedDatabase.ts）
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
@@ -32,15 +35,16 @@ COPY --from=builder /app/src/app/data/productionBootstrap.ts ./src/app/data/prod
 COPY --from=builder /app/src/app/types ./src/app/types
 COPY --from=builder /app/src/app/utils ./src/app/utils
 COPY --from=builder /app/deploy/sql ./deploy/sql
+COPY --from=builder /app/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-# 创建非 root 运行用户与持久化数据卷目录
-RUN mkdir -p /app/data && chown -R node:node /app
-USER node
+# 创建持久化数据卷目录并授权
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data && chown -R node:node /app
 
 EXPOSE 3000
 VOLUME ["/app/data"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "server.ts"]

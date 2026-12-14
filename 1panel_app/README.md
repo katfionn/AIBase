@@ -58,3 +58,4 @@ chmod +x /opt/1panel/resource/apps/local/aibase/v*/scripts/*.sh
 1. **容器镜像地址 (`AIBASE_IMAGE`)**：填写你推送到 GitHub Container Registry 的镜像地址（例如 `ghcr.io/<你的GitHub用户名>/<仓库名>:main` 或具体版本标签 `v0.0.1`）；若已在服务器本地 `docker build -t aibase-platform:v0.0.1 .` 构建，可直接填 `aibase-platform:v0.0.1`。
 2. **最简开箱即用**：其他数据库与向量库保持默认（`sqlite` + `local`），1Panel 会自动为你生成随机 `AIBASE_MASTER_KEY`，点确定即可一键拉起。
 3. **复用 1Panel 已安装的数据库容器**：本模板默认接入 `1panel-network`，若你已在 1Panel 安装了 MySQL / PostgreSQL / MongoDB / Redis，只需在对应连接串中填入容器名（例如 `mysql://aibase:密码@1Panel-mysql-xxxx:3306/aibase`）即可内网直连，无需暴露数据库公网端口。
+4. **外网访问方式（重要）**：1Panel 默认不勾选“端口外部访问”（容器端口仅监听 `127.0.0.1`）。若需通过 `http://服务器IP:端口` 直接打开页面，请在安装弹窗的高级设置中勾选 **端口外部访问** 并在云服务器安全组与防火墙放行该端口；生产环境更推荐在 1Panel **网站** 中创建 OpenResty 反向代理指向已安装的 AIbase 应用并配置 HTTPS。

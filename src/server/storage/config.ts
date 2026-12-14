@@ -66,17 +66,17 @@ export type EntityCollectionKey =
   | 'models'
   | 'channels'
   | 'computeNodes'
-  | 'modelDeployments'
+  | 'deployments'
   | 'trainingJobs'
-  | 'evaluationJobs'
+  | 'evaluations'
   | 'knowledgeBases'
   | 'datasets'
   | 'notifications'
   | 'alertRules'
   | 'tasks'
   | 'workflowExecutions'
-  | 'guardrailAuditLogs'
-  | 'alertDispatchLogs';
+  | 'guardrailLogs'
+  | 'alertLogs';
 
 export interface EntityTableSpec {
   key: EntityCollectionKey;
@@ -209,7 +209,7 @@ export const ENTITY_TABLE_SPECS: readonly EntityTableSpec[] = [
     getTimestamp: (r) => str(r.lastCheckedAt),
   },
   {
-    key: 'modelDeployments',
+    key: 'deployments',
     tableName: 'aibase_model_deployments',
     domain: 'business',
     getId: (r, i) => str(r.id, `dep_${i}`),
@@ -227,7 +227,7 @@ export const ENTITY_TABLE_SPECS: readonly EntityTableSpec[] = [
     getTimestamp: (r) => str(r.startedAt),
   },
   {
-    key: 'evaluationJobs',
+    key: 'evaluations',
     tableName: 'aibase_evaluation_jobs',
     domain: 'business',
     getId: (r, i) => str(r.id, `eval_${i}`),
@@ -292,22 +292,22 @@ export const ENTITY_TABLE_SPECS: readonly EntityTableSpec[] = [
     getTimestamp: (r) => str(r.startedAt),
   },
   {
-    key: 'guardrailAuditLogs',
+    key: 'guardrailLogs',
     tableName: 'aibase_guardrail_audit_logs',
     domain: 'log',
     getId: (r, i) => str(r.id, `gaudit_${i}`),
     getTag: (r) => str(r.ruleId),
     getStatus: (r) => str(r.action),
-    getTimestamp: (r) => str(r.createdAt),
+    getTimestamp: (r) => str(r.timestamp || r.createdAt),
   },
   {
-    key: 'alertDispatchLogs',
+    key: 'alertLogs',
     tableName: 'aibase_alert_dispatch_logs',
     domain: 'log',
     getId: (r, i) => str(r.id, `alog_${i}`),
-    getTag: (r) => str(r.ruleId),
+    getTag: (r) => str(r.channelName || r.errorCode),
     getStatus: (r) => str(r.status),
-    getTimestamp: (r) => str(r.createdAt),
+    getTimestamp: (r) => str(r.sentAt || r.createdAt),
   },
 ] as const;
 

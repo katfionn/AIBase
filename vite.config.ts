@@ -3,9 +3,9 @@ import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig(({ command }) => ({
-  // 开发态使用 '/'，编译打包态使用 './' 以兼容 OpenResty 根路径或任意子路径部署
-  base: command === 'serve' ? '/' : './',
+export default defineConfig(() => ({
+  // 生产全栈服务端托管使用绝对根路径 '/'，确保任意路由下静态资源稳定加载（静态 Demo 由 vite.demo.config.ts 单独使用 './'）
+  base: '/',
   plugins: [
     react(),
     tailwindcss(),
