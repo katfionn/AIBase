@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import type {
   PlatformDatabase,
   UserAccount,
@@ -28,16 +28,29 @@ import type {
   AlertDispatchLog,
 } from '../types/platform';
 import { splitDocumentIntoChunks } from '../utils/ragChunker';
-import { createSeedDatabase } from '../data/seedDatabase';
+import { createProductionBootstrapDatabase } from '../data/productionBootstrap';
 import {
   RuntimeMode,
-  detectRuntimeMode,
+  type AuthSession,
+  type BootstrapStatus,
+  detectRuntimeEnvironment,
+  fetchBootstrapStatus,
   fetchDatabase,
+  logoutSession,
   persistDatabase,
   resetDatabase,
-  setAuthToken,
 } from '../services/dataAdapter';
-import { exportDatabaseToFile, parseImportedDatabase } from '../services/localDb';
+import {
+  getLocalDirStatus,
+  pickLocalDataDirectory,
+  readDatabaseFromBoundDir,
+  requestBoundDirPermission,
+  unbindLocalDataDirectory,
+  writeDatabaseToBoundDir,
+  type LocalDirStatus,
+} from '../services/localDirStorage';
+import { registerDemoBrowserApiBridge } from '../services/demoLocalApiEngine';
+import { exportDatabaseToFile, parseImportedDatabase, hydrateDatabase } from '../services/localDb';
 import { formatDateTime } from '../utils/formatDate';
 import { getAppEndpoints, type AppType } from '../types/platform';
 
@@ -45,8 +58,17 @@ interface PlatformContextValue {
   db: PlatformDatabase;
   loading: boolean;
   runtimeMode: RuntimeMode;
+  hasDemoBundle: boolean;
+  bootstrapStatus: BootstrapStatus | null;
+  localDirStatus: LocalDirStatus;
   currentUser: UserAccount | null;
   setCurrentUser: (user: UserAccount | null) => void;
+  completeAuthSession: (session: AuthSession) => Promise<void>;
+  refreshBootstrapStatus: () => Promise<void>;
+  bindLocalDir: () => Promise<{ ok: boolean; dirName?: string; loadedFromDir?: boolean; error?: string }>;
+  reauthorizeLocalDir: () => Promise<{ ok: boolean; error?: string }>;
+  unbindLocalDir: () => Promise<void>;
+  syncNowToLocalDir: () => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   updateDb: (updater: (prev: PlatformDatabase) => PlatformDatabase) => void;
   // 便捷实体操作（保持跨模块数据闭环）
@@ -129,33 +151,95 @@ const PlatformContext = createContext<PlatformContextValue | null>(null);
 const nowStr = () => formatDateTime();
 
 export function PlatformProvider({ children }: { children: React.ReactNode }) {
-  const [db, setDb] = useState<PlatformDatabase>(() => createSeedDatabase());
+  const [db, setDb] = useState<PlatformDatabase>(() => createProductionBootstrapDatabase());
+  const dbRef = useRef<PlatformDatabase>(db);
+  dbRef.current = db;
+
   const [loading, setLoading] = useState(true);
-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('standalone');
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('production');
+  const [hasDemoBundle, setHasDemoBundle] = useState(false);
+  const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
+  const [localDirStatus, setLocalDirStatus] = useState<LocalDirStatus>({
+    supported: false,
+    bound: false,
+    dirName: null,
+    permission: 'none',
+    lastSyncedAt: null,
+    fileName: 'aibase-demo-db.json',
+  });
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
 
   useEffect(() => {
     let active = true;
+    let unregisterBridge: (() => void) | null = null;
+
     (async () => {
-      const mode = await detectRuntimeMode();
-      const loaded = await fetchDatabase(mode);
+      const env = await detectRuntimeEnvironment();
       if (!active) return;
-      setRuntimeMode(mode);
-      setDb(loaded);
-      // 预览默认进入已激活管理员，用户可随时点击右上角“切换账号/退出登录”体验完整邀请注册+首次设密流程
-      const defaultAdmin = loaded.users.find((u) => u.role === 'admin' && u.status === 'active') || loaded.users[0] || null;
-      setCurrentUser(defaultAdmin);
+      setRuntimeMode(env.mode);
+      setHasDemoBundle(env.hasDemoBundle);
+
+      if (env.mode === 'demo') {
+        const [loaded, dirStat] = await Promise.all([fetchDatabase('demo'), getLocalDirStatus()]);
+        if (!active) return;
+        setDb(loaded);
+        dbRef.current = loaded;
+        setLocalDirStatus(dirStat);
+        // 挂载纯前端本地 /v1/* 开放 API 引擎（零后端运行，支持浏览页内实测与 window.aibaseLocalApi）
+        unregisterBridge = registerDemoBrowserApiBridge(
+          () => dbRef.current,
+          (next) => {
+            dbRef.current = next;
+            setDb(next);
+            void persistDatabase('demo', next);
+          }
+        );
+        const defaultDemoAdmin =
+          loaded.users.find((u) => u.role === 'admin' && u.status === 'active') || loaded.users[0] || null;
+        setCurrentUser(defaultDemoAdmin);
+        setLoading(false);
+        return;
+      }
+
+      // 生产全栈模式：严格鉴权，未登录前绝不拉取 /api/db，也不自动登录
+      try {
+        const boot = await fetchBootstrapStatus('production');
+        if (!active) return;
+        setBootstrapStatus(boot);
+      } catch {
+        if (!active) return;
+        setBootstrapStatus({
+          needsAdminClaim: env.needsAdminClaim,
+          hasEnvPasscode: false,
+          defaultAdminEmail: 'admin@aibase.internal',
+        });
+      }
+      setDb(createProductionBootstrapDatabase());
+      setCurrentUser(null);
       setLoading(false);
     })();
+
     return () => {
       active = false;
+      unregisterBridge?.();
     };
   }, []);
+
+  const refreshBootstrapStatus = useCallback(async () => {
+    if (runtimeMode !== 'production') return;
+    try {
+      const boot = await fetchBootstrapStatus('production');
+      setBootstrapStatus(boot);
+    } catch {
+      // ignore
+    }
+  }, [runtimeMode]);
 
   const updateDb = useCallback(
     (updater: (prev: PlatformDatabase) => PlatformDatabase) => {
       setDb((prev) => {
         const next = { ...updater(prev), updatedAt: nowStr() };
+        dbRef.current = next;
         void persistDatabase(runtimeMode, next);
         return next;
       });
@@ -163,10 +247,77 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [runtimeMode]
   );
 
-  const logout = useCallback(() => {
-    setAuthToken(null);
-    setCurrentUser(null);
+  const completeAuthSession = useCallback(
+    async (session: AuthSession) => {
+      if (runtimeMode === 'production') {
+        const loaded = await fetchDatabase('production');
+        dbRef.current = loaded;
+        setDb(loaded);
+        setCurrentUser(session.user);
+        setBootstrapStatus((prev) => (prev ? { ...prev, needsAdminClaim: false } : null));
+        return;
+      }
+      updateDb((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === session.user.id ? session.user : u)),
+      }));
+      setCurrentUser(session.user);
+    },
+    [runtimeMode, updateDb]
+  );
+
+  const bindLocalDir = useCallback(async () => {
+    const picked = await pickLocalDataDirectory();
+    if (!picked.ok) {
+      return { ok: false, error: picked.error };
+    }
+    const existing = await readDatabaseFromBoundDir();
+    let loadedFromDir = false;
+    if (existing && Array.isArray((existing as PlatformDatabase).users)) {
+      const hydrated = hydrateDatabase(existing as PlatformDatabase);
+      dbRef.current = hydrated;
+      setDb(hydrated);
+      await persistDatabase('demo', hydrated);
+      loadedFromDir = true;
+    } else {
+      await writeDatabaseToBoundDir(dbRef.current);
+    }
+    const nextStatus = await getLocalDirStatus();
+    setLocalDirStatus(nextStatus);
+    return { ok: true, dirName: picked.dirName, loadedFromDir };
   }, []);
+
+  const reauthorizeLocalDir = useCallback(async () => {
+    const granted = await requestBoundDirPermission();
+    const nextStatus = await getLocalDirStatus();
+    setLocalDirStatus(nextStatus);
+    if (!granted) return { ok: false, error: '未授予目录读写权限' };
+    await writeDatabaseToBoundDir(dbRef.current);
+    setLocalDirStatus(await getLocalDirStatus());
+    return { ok: true };
+  }, []);
+
+  const unbindLocalDir = useCallback(async () => {
+    await unbindLocalDataDirectory();
+    setLocalDirStatus(await getLocalDirStatus());
+  }, []);
+
+  const syncNowToLocalDir = useCallback(async () => {
+    const ok = await writeDatabaseToBoundDir(dbRef.current);
+    setLocalDirStatus(await getLocalDirStatus());
+    return ok ? { ok: true } : { ok: false, error: '目录写入失败，请重新授权' };
+  }, []);
+
+  const logout = useCallback(() => {
+    void logoutSession(runtimeMode);
+    setCurrentUser(null);
+    if (runtimeMode === 'production') {
+      const empty = createProductionBootstrapDatabase();
+      dbRef.current = empty;
+      setDb(empty);
+      void refreshBootstrapStatus();
+    }
+  }, [runtimeMode, refreshBootstrapStatus]);
 
   const inviteUser = useCallback(
     (email: string, name: string, department: string, role: UserAccount['role']) => {
@@ -1562,8 +1713,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       db,
       loading,
       runtimeMode,
+      hasDemoBundle,
+      bootstrapStatus,
+      localDirStatus,
       currentUser,
       setCurrentUser,
+      completeAuthSession,
+      refreshBootstrapStatus,
+      bindLocalDir,
+      reauthorizeLocalDir,
+      unbindLocalDir,
+      syncNowToLocalDir,
       logout,
       updateDb,
       inviteUser,
@@ -1643,7 +1803,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       db,
       loading,
       runtimeMode,
+      hasDemoBundle,
+      bootstrapStatus,
+      localDirStatus,
       currentUser,
+      completeAuthSession,
+      refreshBootstrapStatus,
+      bindLocalDir,
+      reauthorizeLocalDir,
+      unbindLocalDir,
+      syncNowToLocalDir,
       logout,
       updateDb,
       inviteUser,

@@ -20,9 +20,13 @@ import {
   CheckCircle2,
   UserPlus,
   ExternalLink,
+  FolderOpen,
+  Send,
+  Unlink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
+import { testNotificationChannel } from '../services/dataAdapter';
 import {
   TASK_ERROR_CODES,
   type AlertRule,
@@ -32,6 +36,7 @@ import {
 } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
+import { StorageArchitecturePanel } from '../components/platform/StorageArchitecturePanel';
 
 type SettingsSection = 'hub' | 'notifications' | 'members' | 'storage';
 
@@ -59,10 +64,21 @@ const CHANNEL_DOC_LINKS: Partial<Record<NotificationChannelType, { label: string
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function SystemSettingsView({ onClose }: { onClose: () => void }) {
+export function SystemSettingsView({
+  onClose,
+  initialSection = 'hub',
+}: {
+  onClose: () => void;
+  initialSection?: SettingsSection;
+}) {
   const {
     db,
     runtimeMode,
+    localDirStatus,
+    bindLocalDir,
+    reauthorizeLocalDir,
+    unbindLocalDir,
+    syncNowToLocalDir,
     currentUser,
     upsertNotification,
     deleteNotification,
@@ -77,7 +93,9 @@ export function SystemSettingsView({ onClose }: { onClose: () => void }) {
     resetAllData,
   } = usePlatform();
 
-  const [section, setSection] = useState<SettingsSection>('hub');
+  const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [testingNotifId, setTestingNotifId] = useState<number | null>(null);
+  const [dirBusy, setDirBusy] = useState(false);
   const [notifSubTab, setNotifSubTab] = useState<'channels' | 'rules' | 'logs'>('channels');
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [alertForm, setAlertForm] = useState<{
@@ -382,7 +400,11 @@ export function SystemSettingsView({ onClose }: { onClose: () => void }) {
               <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
                 存储模式：
                 <span className="font-semibold text-slate-800 ml-1">
-                  {runtimeMode === 'fullstack' ? '服务端存储' : '本地离线存储'}
+                  {runtimeMode === 'production'
+                    ? '生产服务端存储'
+                    : localDirStatus.bound && localDirStatus.dirName
+                    ? `本地目录 (${localDirStatus.dirName})`
+                    : '浏览器本地库'}
                 </span>
               </div>
             </button>
@@ -674,22 +696,39 @@ export function SystemSettingsView({ onClose }: { onClose: () => void }) {
                     <td className="px-5 py-3.5 text-xs space-x-3 whitespace-nowrap">
                       <button
                         type="button"
+                        disabled={testingNotifId === row.id}
+                        onClick={async () => {
+                          setTestingNotifId(row.id);
+                          try {
+                            const res = await testNotificationChannel(runtimeMode, row.id);
+                            if (res.ok) toast.success(res.message);
+                            else toast.error(res.message);
+                          } finally {
+                            setTestingNotifId(null);
+                          }
+                        }}
+                        className="text-blue-600 hover:underline inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Send size={13} /> {testingNotifId === row.id ? '推送中...' : '测试'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openNotifDrawer('view', row)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1"
+                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Eye size={14} /> 查看
                       </button>
                       <button
                         type="button"
                         onClick={() => openNotifDrawer('edit', row)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1"
+                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Edit2 size={14} /> 编辑
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteNotifId(row.id)}
-                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1"
+                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 size={14} /> 删除
                       </button>
@@ -1501,13 +1540,123 @@ export function SystemSettingsView({ onClose }: { onClose: () => void }) {
               <div className="text-xs text-slate-500">当前存储模式</div>
               <div className="text-sm font-semibold text-slate-900 mt-1 flex items-center gap-2">
                 <CheckCircle2 size={15} className="text-emerald-600" />
-                {runtimeMode === 'fullstack' ? '服务端持久化存储' : '浏览器本地离线存储'}
+                {runtimeMode === 'production'
+                  ? '生产服务端持久化存储（敏感密钥已启用 AES-256-GCM 静态加密）'
+                  : localDirStatus.bound && localDirStatus.dirName
+                  ? `Demo 本地目录持久化（${localDirStatus.dirName}/aibase-demo-db.json）`
+                  : 'Demo 浏览器本地数据库（IndexedDB）'}
               </div>
               <p className="text-xs text-slate-400 mt-1 font-mono tabular-nums">
                 最近同步时间：{db.updatedAt} · Schema v{db.version}
               </p>
             </div>
           </div>
+
+          {runtimeMode === 'demo' && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                    <FolderOpen size={14} className="text-blue-600" />
+                    本地数据目录绑定（Demo 独立持久化）
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {localDirStatus.bound
+                      ? `已绑定目录「${localDirStatus.dirName}」，每次变更将自动写入 aibase-demo-db.json${
+                          localDirStatus.lastSyncedAt ? `（上次同步 ${localDirStatus.lastSyncedAt}）` : ''
+                        }`
+                      : '可选择一个本机文件夹保存全部 Demo 数据；未绑定时默认安全保存在浏览器 IndexedDB 中。'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={dirBusy}
+                    onClick={async () => {
+                      setDirBusy(true);
+                      try {
+                        const res = await bindLocalDir();
+                        if (res.ok) {
+                          toast.success(
+                            res.loadedFromDir
+                              ? `已绑定目录「${res.dirName}」并恢复该目录中的历史数据`
+                              : `已绑定目录「${res.dirName}」，当前数据已写入 aibase-demo-db.json`
+                          );
+                        } else if (res.error) {
+                          toast.error(res.error);
+                        }
+                      } finally {
+                        setDirBusy(false);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    <FolderOpen size={13} />
+                    {localDirStatus.bound ? '更换本地目录' : '选择本地数据目录'}
+                  </button>
+
+                  {localDirStatus.bound && localDirStatus.permission !== 'granted' && (
+                    <button
+                      type="button"
+                      disabled={dirBusy}
+                      onClick={async () => {
+                        setDirBusy(true);
+                        try {
+                          const res = await reauthorizeLocalDir();
+                          if (res.ok) toast.success('目录读写授权已恢复并同步');
+                          else toast.error(res.error || '重新授权失败');
+                        } finally {
+                          setDirBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 cursor-pointer"
+                    >
+                      重新授权
+                    </button>
+                  )}
+
+                  {localDirStatus.bound && localDirStatus.permission === 'granted' && (
+                    <button
+                      type="button"
+                      disabled={dirBusy}
+                      onClick={async () => {
+                        setDirBusy(true);
+                        try {
+                          const res = await syncNowToLocalDir();
+                          if (res.ok) toast.success('已立即同步最新快照到本地目录');
+                          else toast.error(res.error || '目录同步失败');
+                        } finally {
+                          setDirBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                    >
+                      立即同步
+                    </button>
+                  )}
+
+                  {localDirStatus.bound && (
+                    <button
+                      type="button"
+                      disabled={dirBusy}
+                      onClick={async () => {
+                        await unbindLocalDir();
+                        toast.success('已解除本地目录绑定，已切回浏览器 IndexedDB 存储');
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Unlink size={12} /> 解绑
+                    </button>
+                  )}
+                </div>
+              </div>
+              {!localDirStatus.supported && (
+                <div className="text-[11px] text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2">
+                  当前浏览器或受限内嵌容器未开放本地文件夹选择接口（showDirectoryPicker），请独立标签页在 Chrome / Edge 中打开即可绑定本地目录，或使用下方 JSON 导出/导入。
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             {[
@@ -1554,6 +1703,8 @@ export function SystemSettingsView({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </div>
+
+        <StorageArchitecturePanel runtimeMode={runtimeMode} />
       </div>
 
       <ConfirmModal

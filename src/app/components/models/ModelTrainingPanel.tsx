@@ -23,6 +23,7 @@ import {
 } from 'recharts';
 import { toast } from 'sonner';
 import { usePlatform } from '../../store/platformStore';
+import { runTrainingAction } from '../../services/dataAdapter';
 import type { ModelTrainingJob } from '../../types/platform';
 import { ConfirmModal } from '../platform/ConfirmModal';
 
@@ -48,12 +49,15 @@ interface Props {
 export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
   const {
     db,
+    runtimeMode,
     currentUser,
     createTrainingJob,
     updateTrainingJobStatus,
     registerTrainedModel,
     deleteTrainingJob,
+    refreshFromServer,
   } = usePlatform();
+  const [actionBusy, setActionBusy] = useState(false);
 
   const jobs = db.trainingJobs || [];
   const nodes = db.computeNodes || [];
@@ -205,23 +209,27 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-5 text-xs text-slate-600">
-          <span>
-            训练任务总数 <strong className="text-slate-900 tabular-nums">{jobs.length}</strong>
-          </span>
-          <span>
-            运行中 <strong className="text-blue-600 tabular-nums">{jobs.filter((j) => j.status === 'running').length}</strong>
-          </span>
-          <span>
-            已完成 <strong className="text-emerald-600 tabular-nums">{jobs.filter((j) => j.status === 'completed').length}</strong>
-          </span>
+    <div className="h-full flex flex-col bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-5">
+          <h1 className="text-sm font-semibold text-slate-900">模型训练</h1>
+          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+          <div className="flex items-center gap-4 text-xs text-slate-600 tabular-nums">
+            <span>
+              训练任务 <strong className="text-slate-900">{jobs.length}</strong>
+            </span>
+            <span>
+              运行中 <strong className="text-[#2563EB]">{jobs.filter((j) => j.status === 'running').length}</strong>
+            </span>
+            <span>
+              已完成 <strong className="text-[#059669]">{jobs.filter((j) => j.status === 'completed').length}</strong>
+            </span>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-1.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Plus size={14} /> 新建训练任务
         </button>
@@ -427,38 +435,99 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
 
             <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {inspectJob.status === 'running' && (
+                {runtimeMode === 'production' ? (
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        updateTrainingJobStatus(inspectJob.id, 'paused');
-                        toast.info('已暂停训练任务');
+                      disabled={actionBusy}
+                      onClick={async () => {
+                        setActionBusy(true);
+                        try {
+                          const res = await runTrainingAction(runtimeMode, inspectJob.id, 'start');
+                          await refreshFromServer();
+                          if (res.ok) toast.success(res.message);
+                          else toast.error(res.message);
+                        } finally {
+                          setActionBusy(false);
+                        }
                       }}
-                      className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
                     >
-                      <Pause size={13} /> 暂停
+                      <Play size={13} /> 下发 SSH 训练
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleCompleteJob(inspectJob)}
-                      className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      disabled={actionBusy}
+                      onClick={async () => {
+                        setActionBusy(true);
+                        try {
+                          const res = await runTrainingAction(runtimeMode, inspectJob.id, 'logs');
+                          await refreshFromServer();
+                          if (res.ok) toast.success('已拉取远端最新训练日志');
+                          else toast.error(res.message);
+                        } finally {
+                          setActionBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-700 inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
                     >
-                      <CheckCircle2 size={13} /> 模拟收敛并导出权重
+                      <Terminal size={13} /> 拉取远端日志
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={async () => {
+                        setActionBusy(true);
+                        try {
+                          const res = await runTrainingAction(runtimeMode, inspectJob.id, 'stop');
+                          await refreshFromServer();
+                          if (res.ok) toast.success(res.message);
+                          else toast.error(res.message);
+                        } finally {
+                          setActionBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs border border-red-200 rounded-lg bg-white text-red-600 inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
+                    >
+                      <Pause size={13} /> 终止远端进程
                     </button>
                   </>
-                )}
-                {inspectJob.status === 'paused' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateTrainingJobStatus(inspectJob.id, 'running');
-                      toast.success('已恢复训练任务');
-                    }}
-                    className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Play size={13} /> 继续训练
-                  </button>
+                ) : (
+                  <>
+                    {inspectJob.status === 'running' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateTrainingJobStatus(inspectJob.id, 'paused');
+                            toast.info('已暂停训练任务');
+                          }}
+                          className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pause size={13} /> 暂停
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCompleteJob(inspectJob)}
+                          className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 size={13} /> 模拟收敛并导出权重
+                        </button>
+                      </>
+                    )}
+                    {inspectJob.status === 'paused' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateTrainingJobStatus(inspectJob.id, 'running');
+                          toast.success('已恢复训练任务');
+                        }}
+                        className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Play size={13} /> 继续训练
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
               <div className="flex items-center gap-2">

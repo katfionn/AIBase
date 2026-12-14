@@ -371,11 +371,57 @@ export interface GuardrailAuditLog {
   sanitizedSnippet: string;
 }
 
+export interface GpuCardInfo {
+  index: number;
+  name: string;
+  vramTotalGb: number;
+  vramUsedGb: number;
+  utilPct: number;
+  temperatureC?: number;
+  allocatedTo?: string;
+}
+
+export interface NodeEnvChecks {
+  sshReachable: boolean;
+  nvidiaDriverOk: boolean;
+  cudaOk: boolean;
+  dockerOk: boolean;
+  nvidiaContainerRuntimeOk: boolean;
+  vllmOrPythonOk: boolean;
+  diskSpaceOk: boolean;
+  modelDirWritable: boolean;
+  lastCheckedAt?: string;
+  summary?: string;
+  rawOutput?: string;
+}
+
+export interface CachedModelWeight {
+  name: string;
+  path: string;
+  sizeGb: number;
+}
+
 export interface ComputeNode {
   id: string;
   name: string;
   host: string;
   sshPort: number;
+  sshUser?: string;
+  connectionMode?: 'ssh' | 'agent';
+  sshAuthType?: 'private_key' | 'password';
+  sshCredentialMasked?: string;
+  hasSshCredential?: boolean;
+  isDemoNode?: boolean;
+  osVersion?: string;
+  driverVersion?: string;
+  cudaVersion?: string;
+  dockerVersion?: string;
+  diskTotalGb?: number;
+  diskFreeGb?: number;
+  modelCacheDir?: string;
+  cachedModels?: CachedModelWeight[];
+  gpuCards?: GpuCardInfo[];
+  envChecks?: NodeEnvChecks;
   region: string;
   role: 'training' | 'inference' | 'hybrid';
   gpuModel: string;
@@ -387,11 +433,11 @@ export interface ComputeNode {
   cpuCores: number;
   ramTotalGb: number;
   interconnect: string;
-  runtime: 'Kubernetes + GPU Operator' | 'Docker + NCCL' | 'Slurm';
+  runtime: 'Kubernetes + GPU Operator' | 'Docker + NCCL' | 'Slurm' | 'Linux Bare-Metal (Conda/Systemd)';
   agentEndpoint: string;
   apiTokenMasked: string;
   hasApiToken: boolean;
-  status: 'online' | 'busy' | 'maintenance' | 'offline';
+  status: 'online' | 'busy' | 'maintenance' | 'offline' | 'unverified';
   latencyMs?: number;
   lastHeartbeatAt: string;
   tags: string[];
@@ -446,12 +492,47 @@ export interface ModelTrainingJob {
   creator: string;
 }
 
+export type ModelSourceType =
+  | 'modelscope'
+  | 'huggingface'
+  | 'hf_mirror'
+  | 'local_path'
+  | 'training_checkpoint';
+
+export type DeployRuntimeMode = 'docker_gpu' | 'baremetal_systemd';
+
+export interface DeploymentStageLog {
+  key: 'preflight' | 'download' | 'launch' | 'health_check' | 'smoke_test' | 'gateway_mount';
+  title: string;
+  status: 'pending' | 'running' | 'success' | 'failed' | 'skipped';
+  startedAt?: string;
+  durationMs?: number;
+  command?: string;
+  output?: string;
+  error?: string;
+}
+
 export interface ModelDeployment {
   id: string;
   name: string;
   modelId: string;
   sourceTrainingJobId?: string;
-  engine: 'vLLM' | 'SGLang' | 'TensorRT-LLM' | 'TGI';
+  engine: 'vLLM' | 'SGLang' | 'TensorRT-LLM' | 'TGI' | 'Ollama';
+  deployMode?: DeployRuntimeMode;
+  modelSource?: ModelSourceType;
+  modelSourceRepo?: string;
+  modelParamBillions?: number;
+  estimatedVramGb?: number;
+  estimatedDiskGb?: number;
+  gpuIndices?: number[];
+  containerName?: string;
+  autoMountGateway?: boolean;
+  hasServiceApiKey?: boolean;
+  serviceApiKeyMasked?: string;
+  generatedCommand?: string;
+  deployStages?: DeploymentStageLog[];
+  runtimeLogs?: string[];
+  lastError?: string;
   topology: 'single_node' | 'multi_node';
   headNodeId: string;
   workerNodeIds: string[];
@@ -465,7 +546,7 @@ export interface ModelDeployment {
   internalEndpoint: string;
   gatewayModelAlias: string;
   mountedChannelId?: number;
-  status: 'running' | 'deploying' | 'degraded' | 'stopped';
+  status: 'running' | 'deploying' | 'degraded' | 'stopped' | 'failed';
   qps: number;
   avgTtftMs: number;
   avgTps: number;
@@ -609,7 +690,7 @@ export interface AlertDispatchLog {
   channelId: number;
   channelName: string;
   channelType: NotificationChannelType;
-  status: 'sent' | 'throttled';
+  status: 'sent' | 'throttled' | 'failed';
   sentAt: string;
   summary: string;
 }

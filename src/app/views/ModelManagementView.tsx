@@ -18,10 +18,6 @@ import { saveChannelSecret, testChannelLatency } from '../services/dataAdapter';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { formatDateTime } from '../utils/formatDate';
-import { ComputeNodesPanel } from '../components/models/ComputeNodesPanel';
-import { ModelTrainingPanel } from '../components/models/ModelTrainingPanel';
-import { ModelDeploymentsPanel } from '../components/models/ModelDeploymentsPanel';
-import { ModelEvaluationPanel } from '../components/models/ModelEvaluationPanel';
 
 const MODEL_TYPES: ModelType[] = ['语言模型', '生图模型', '语音模型', '视频模型', '向量模型'];
 const PROVIDERS = ['自建集群', 'OpenAI', 'Anthropic', '火山引擎', '阿里云', '快手可灵', 'Google', 'DeepSeek', 'OpenRouter', 'One-API 聚合'];
@@ -57,11 +53,8 @@ export function ModelManagementView() {
     updateDb,
   } = usePlatform();
 
-  const [activeTab, setActiveTab] = useState<
-    'available' | 'config' | 'channel' | 'nodes' | 'training' | 'deployments' | 'evaluations'
-  >('available');
+  const [activeTab, setActiveTab] = useState<'available' | 'config' | 'channel'>('available');
   const [inspectModelId, setInspectModelId] = useState<string | null>(null);
-  const [deployPrefill, setDeployPrefill] = useState<{ modelId: string; jobId: string } | null>(null);
 
   // 过滤状态
   const [providerFilter, setProviderFilter] = useState('');
@@ -348,33 +341,31 @@ export function ModelManagementView() {
 
   return (
     <div className="h-full flex flex-col bg-white rounded-xl border border-slate-200 overflow-hidden">
-      {/* 顶部七 Tab：可用模型 / 模型配置 / 供应商渠道 / 物理机集群 / 模型训练 / 模型部署 / 模型评测 */}
-      <div className="px-5 pt-3 border-b border-slate-200 bg-slate-50/70 flex items-center gap-6 shrink-0 overflow-x-auto">
-        {[
-          { id: 'available', label: `可用模型 (${db.models.filter((m) => m.enabled).length})` },
-          { id: 'config', label: `模型配置 (${db.models.length})` },
-          { id: 'channel', label: `供应商渠道 (${db.channels.length})` },
-          { id: 'nodes', label: `物理机集群 (${(db.computeNodes || []).length})` },
-          { id: 'training', label: `模型训练 (${(db.trainingJobs || []).length})` },
-          { id: 'deployments', label: `模型部署 (${(db.deployments || []).length})` },
-          { id: 'evaluations', label: `模型评测 (${(db.evaluations || []).length})` },
-        ].map((tab) => (
-          <button
-            type="button"
-            key={tab.id}
-            onClick={() => {
-              setActiveTab(tab.id as any);
-              setPage(1);
-            }}
-            className={`pb-2.5 border-b-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === tab.id
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* 顶部三 Tab：可用模型 / 模型配置 / 供应商渠道 */}
+      <div className="px-5 pt-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-6 overflow-x-auto">
+          {[
+            { id: 'available', label: `可用模型 (${db.models.filter((m) => m.enabled).length})` },
+            { id: 'config', label: `模型配置 (${db.models.length})` },
+            { id: 'channel', label: `供应商渠道 (${db.channels.length})` },
+          ].map((tab) => (
+            <button
+              type="button"
+              key={tab.id}
+              onClick={() => {
+                setActiveTab(tab.id as 'available' | 'config' | 'channel');
+                setPage(1);
+              }}
+              className={`pb-2.5 border-b-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === tab.id
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* 工具过滤栏（仅模型列表与渠道页展示） */}
@@ -746,30 +737,7 @@ export function ModelManagementView() {
         </>
       )}
 
-      {/* Tab 4: 物理机集群 */}
-      {activeTab === 'nodes' && <ComputeNodesPanel />}
 
-      {/* Tab 5: 模型训练 */}
-      {activeTab === 'training' && (
-        <ModelTrainingPanel
-          onJumpToDeploy={(modelId, jobId) => {
-            setDeployPrefill({ modelId, jobId });
-            setActiveTab('deployments');
-          }}
-        />
-      )}
-
-      {/* Tab 6: 模型部署 */}
-      {activeTab === 'deployments' && (
-        <ModelDeploymentsPanel
-          prefillModelId={deployPrefill?.modelId}
-          prefillJobId={deployPrefill?.jobId}
-          onClearPrefill={() => setDeployPrefill(null)}
-        />
-      )}
-
-      {/* Tab 7: 模型评测 */}
-      {activeTab === 'evaluations' && <ModelEvaluationPanel />}
 
       {/* 抽屉：单模型实时调用明细 */}
       {inspectModelId && (

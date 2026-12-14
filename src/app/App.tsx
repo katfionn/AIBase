@@ -25,6 +25,12 @@ import {
   BookOpen,
   Layers,
   BarChart3,
+  HardDrive,
+  Flame,
+  Rocket,
+  ClipboardCheck,
+  FolderSync,
+  ExternalLink,
 } from 'lucide-react';
 import { PlatformProvider, usePlatform } from './store/platformStore';
 import { AuthGateModal } from './components/platform/AuthGateModal';
@@ -37,6 +43,10 @@ import { KnowledgeBaseView } from './views/KnowledgeBaseView';
 import { DatasetManagementView } from './views/DatasetManagementView';
 import { AnalyticsReportView } from './views/AnalyticsReportView';
 import { ModelManagementView } from './views/ModelManagementView';
+import { ComputeNodesPanel } from './components/models/ComputeNodesPanel';
+import { ModelTrainingPanel } from './components/models/ModelTrainingPanel';
+import { ModelDeploymentsPanel, type DeploymentPrefill } from './components/models/ModelDeploymentsPanel';
+import { ModelEvaluationPanel } from './components/models/ModelEvaluationPanel';
 import { SystemSettingsView } from './views/SystemSettingsView';
 
 type RouteId =
@@ -51,7 +61,11 @@ type RouteId =
   | 'ai-rules'
   | 'data-kb'
   | 'data-ds'
-  | 'model-ai'
+  | 'model-registry'
+  | 'model-nodes'
+  | 'model-training'
+  | 'model-deployments'
+  | 'model-evaluations'
   | 'analytics';
 
 interface WorkspaceTab {
@@ -71,12 +85,16 @@ const ROUTE_META: Record<RouteId, { title: string; breadcrumb: string[] }> = {
   'ai-rules': { title: '规则管理', breadcrumb: ['AI 能力中心', '规则管理'] },
   'data-kb': { title: '知识库', breadcrumb: ['数据管理', '知识库'] },
   'data-ds': { title: '数据集', breadcrumb: ['数据管理', '数据集'] },
-  'model-ai': { title: 'AI 模型', breadcrumb: ['模型管理', 'AI 模型'] },
+  'model-registry': { title: '模型与渠道', breadcrumb: ['模型管理', '模型与渠道'] },
+  'model-nodes': { title: '算力节点', breadcrumb: ['模型管理', '算力节点'] },
+  'model-training': { title: '模型训练', breadcrumb: ['模型管理', '模型训练'] },
+  'model-deployments': { title: '模型部署', breadcrumb: ['模型管理', '模型部署'] },
+  'model-evaluations': { title: '模型评测', breadcrumb: ['模型管理', '模型评测'] },
   analytics: { title: '数据报表', breadcrumb: ['数据报表'] },
 };
 
 function WorkspaceShell() {
-  const { loading, currentUser, logout } = usePlatform();
+  const { loading, runtimeMode, hasDemoBundle, localDirStatus, currentUser, logout } = usePlatform();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -92,6 +110,8 @@ function WorkspaceShell() {
   ]);
   const [activeRoute, setActiveRoute] = useState<RouteId>('app-list');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'hub' | 'storage'>('hub');
+  const [deployPrefill, setDeployPrefill] = useState<DeploymentPrefill | null>(null);
 
   const openRoute = (route: RouteId) => {
     setSettingsOpen(false);
@@ -139,7 +159,12 @@ function WorkspaceShell() {
 
   const renderMainContent = () => {
     if (settingsOpen) {
-      return <SystemSettingsView onClose={() => setSettingsOpen(false)} />;
+      return (
+        <SystemSettingsView
+          initialSection={settingsInitialSection}
+          onClose={() => setSettingsOpen(false)}
+        />
+      );
     }
     switch (activeRoute) {
       case 'business':
@@ -164,8 +189,36 @@ function WorkspaceShell() {
         return <KnowledgeBaseView />;
       case 'data-ds':
         return <DatasetManagementView />;
-      case 'model-ai':
+      case 'model-registry':
         return <ModelManagementView />;
+      case 'model-nodes':
+        return (
+          <ComputeNodesPanel
+            onQuickDeployFromNode={(payload) => {
+              setDeployPrefill(payload);
+              openRoute('model-deployments');
+            }}
+          />
+        );
+      case 'model-training':
+        return (
+          <ModelTrainingPanel
+            onJumpToDeploy={(modelId, jobId) => {
+              setDeployPrefill({ modelId, jobId });
+              openRoute('model-deployments');
+            }}
+          />
+        );
+      case 'model-deployments':
+        return (
+          <ModelDeploymentsPanel
+            prefill={deployPrefill}
+            onConsumePrefill={() => setDeployPrefill(null)}
+            onGoToNodes={() => openRoute('model-nodes')}
+          />
+        );
+      case 'model-evaluations':
+        return <ModelEvaluationPanel />;
       case 'analytics':
         return <AnalyticsReportView />;
       default:
@@ -361,9 +414,25 @@ function WorkspaceShell() {
             </button>
             {expandedGroups.models && (
               <div className="mt-0.5 space-y-0.5">
-                <button type="button" onClick={() => openRoute('model-ai')} className={navItemClass('model-ai', 1)}>
+                <button type="button" onClick={() => openRoute('model-registry')} className={navItemClass('model-registry', 1)}>
                   <Server className="w-3.5 h-3.5 shrink-0" />
-                  <span>AI 模型</span>
+                  <span>模型与渠道</span>
+                </button>
+                <button type="button" onClick={() => openRoute('model-nodes')} className={navItemClass('model-nodes', 1)}>
+                  <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                  <span>算力节点</span>
+                </button>
+                <button type="button" onClick={() => openRoute('model-training')} className={navItemClass('model-training', 1)}>
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  <span>模型训练</span>
+                </button>
+                <button type="button" onClick={() => openRoute('model-deployments')} className={navItemClass('model-deployments', 1)}>
+                  <Rocket className="w-3.5 h-3.5 shrink-0" />
+                  <span>模型部署</span>
+                </button>
+                <button type="button" onClick={() => openRoute('model-evaluations')} className={navItemClass('model-evaluations', 1)}>
+                  <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>模型评测</span>
                 </button>
               </div>
             )}
@@ -380,7 +449,10 @@ function WorkspaceShell() {
         <div className="p-2.5 border-t border-[#E5E7EB]">
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setSettingsInitialSection('hub');
+              setSettingsOpen(true);
+            }}
             className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-[13px] cursor-pointer transition-colors ${
               settingsOpen
                 ? 'bg-[#EFF6FF] text-[#2563EB] font-medium'
@@ -418,9 +490,39 @@ function WorkspaceShell() {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {runtimeMode === 'demo' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsInitialSection('storage');
+                  setSettingsOpen(true);
+                }}
+                title="管理 Demo 本地数据目录与快照"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70 transition-colors cursor-pointer"
+              >
+                <FolderSync className="w-3.5 h-3.5" />
+                <span>
+                  Demo · {localDirStatus.bound && localDirStatus.dirName ? localDirStatus.dirName : '本地数据'}
+                </span>
+              </button>
+            )}
+
+            {runtimeMode === 'production' && hasDemoBundle && (
+              <a
+                href="./demo/"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-slate-600 hover:text-blue-600 border border-slate-200 rounded hover:bg-slate-50 transition-colors"
+              >
+                <span>独立 Demo</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsInitialSection('hub');
+                setSettingsOpen(true);
+              }}
               title="系统设置"
               className={`p-1.5 rounded transition-colors cursor-pointer ${
                 settingsOpen

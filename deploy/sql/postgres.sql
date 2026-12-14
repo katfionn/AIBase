@@ -1,0 +1,63 @@
+-- =============================================================================
+-- AIbase PostgreSQL 生产初始化建表脚本 (Schema v2026.06.v1)
+-- 说明：
+--   1. 默认情况下，服务端启动（AIBASE_DB_AUTO_MIGRATE=true）会自动幂等执行相同 DDL；
+--   2. 若生产环境禁用自动建表（AIBASE_DB_AUTO_MIGRATE=false），可由 DBA 审阅后手工执行本脚本。
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS aibase_schema_migrations (
+  version VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(128) NOT NULL,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS aibase_meta_kv (
+  meta_key VARCHAR(128) PRIMARY KEY,
+  meta_value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 主业务与配置域（19 张实体表）
+CREATE TABLE IF NOT EXISTS aibase_users (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_business_lines (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_simple_apps (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_workflow_apps (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_pipeline_apps (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_chat_apps (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_capabilities (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_presets (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_guardrail_rules (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_models (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_channels (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_compute_nodes (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_model_deployments (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_training_jobs (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_evaluation_jobs (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_knowledge_bases (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_datasets (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_notifications (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_alert_rules (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+
+-- 高频日志与审计域（4 张表，可按需拆分至独立数据库）
+CREATE TABLE IF NOT EXISTS aibase_tasks (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_workflow_executions (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_guardrail_audit_logs (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS aibase_alert_dispatch_logs (id VARCHAR(128) PRIMARY KEY, tag VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(64) NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, updated_at VARCHAR(64) NOT NULL DEFAULT '', payload_json JSONB NOT NULL);
+
+-- 可选：如同时启用 pgvector 作为向量检索库，取消下方注释执行（维度需与 AIBASE_VECTOR_DIM 一致）
+-- CREATE EXTENSION IF NOT EXISTS vector;
+-- CREATE TABLE IF NOT EXISTS aibase_kb_chunks (
+--   id VARCHAR(128) PRIMARY KEY,
+--   kb_id VARCHAR(128) NOT NULL,
+--   kb_name VARCHAR(255) NOT NULL,
+--   doc_id VARCHAR(128) NOT NULL,
+--   doc_name VARCHAR(255) NOT NULL,
+--   chunk_index INTEGER NOT NULL,
+--   content TEXT NOT NULL,
+--   embedding vector(256) NOT NULL,
+--   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- );
+-- CREATE INDEX IF NOT EXISTS idx_aibase_kb_chunks_kb_id ON aibase_kb_chunks (kb_id);
+-- CREATE INDEX IF NOT EXISTS idx_aibase_kb_chunks_hnsw ON aibase_kb_chunks USING hnsw (embedding vector_cosine_ops);
+
+INSERT INTO aibase_schema_migrations (version, name) VALUES ('2026.06.v1', 'manual_postgres_init') ON CONFLICT (version) DO NOTHING;

@@ -1,6 +1,9 @@
 node_modules
 dist
+demo
 data
+docs
+.playwright-cli
 .git
 .github
 .aistudio

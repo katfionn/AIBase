@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
-import { Layers, Mail, Lock, ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Layers, Mail, Lock, ArrowRight, CheckCircle2, ShieldCheck, User, ExternalLink } from 'lucide-react';
 import { usePlatform } from '../../store/platformStore';
-import { checkEmailAccount, loginWithPassword, setupUserPassword } from '../../services/dataAdapter';
+import {
+  checkEmailAccount,
+  claimInitialAdmin,
+  loginWithPassword,
+  setupUserPassword,
+} from '../../services/dataAdapter';
 
 interface AuthGateModalProps {
   onSuccess: () => void;
@@ -10,19 +15,67 @@ interface AuthGateModalProps {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
-  const { db, runtimeMode, setCurrentUser, updateDb } = usePlatform();
-  const [step, setStep] = useState<'email' | 'setup-password' | 'login'>('email');
-  const [email, setEmail] = useState('');
+  const { db, runtimeMode, hasDemoBundle, bootstrapStatus, completeAuthSession, setCurrentUser } = usePlatform();
+  const isFirstRunClaim = runtimeMode === 'production' && Boolean(bootstrapStatus?.needsAdminClaim);
+
+  const [step, setStep] = useState<'claim-admin' | 'email' | 'setup-password' | 'login'>(
+    isFirstRunClaim ? 'claim-admin' : 'email'
+  );
+  const [email, setEmail] = useState(
+    isFirstRunClaim ? bootstrapStatus?.defaultAdminEmail || 'admin@aibase.internal' : ''
+  );
+  const [adminName, setAdminName] = useState('系统管理员');
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (isFirstRunClaim) {
+      setStep('claim-admin');
+      setEmail((prev) => prev || bootstrapStatus?.defaultAdminEmail || 'admin@aibase.internal');
+    } else if (step === 'claim-admin') {
+      setStep('email');
+    }
+  }, [isFirstRunClaim, bootstrapStatus?.defaultAdminEmail]);
+
+  const handleClaimAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const cleaned = email.replace(/\s+/g, '').toLowerCase();
+    setEmail(cleaned);
+    if (!EMAIL_RE.test(cleaned)) {
+      setError('请输入合法的管理员企业邮箱');
+      return;
+    }
+    if (!adminName.trim()) {
+      setError('请输入管理员显示名称');
+      return;
+    }
+    if (password.length < 8) {
+      setError('生产管理员密码至少需要 8 位字符');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('两次输入的密码不一致');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const session = await claimInitialAdmin(cleaned, adminName, password);
+      await completeAuthSession(session);
+      onSuccess();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '初始化管理员失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCheckEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    // PRD 规范：提交时自动过滤空白字符并校验邮箱格式
     const cleaned = email.replace(/\s+/g, '').toLowerCase();
     setEmail(cleaned);
 
@@ -44,8 +97,8 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
       }
       setUserName(res.userName || cleaned);
       setStep(res.needsPasswordSetup ? 'setup-password' : 'login');
-    } catch (err: any) {
-      setError(err?.message || '账号校验失败');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '账号校验失败');
     } finally {
       setSubmitting(false);
     }
@@ -65,14 +118,10 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
     setSubmitting(true);
     try {
       const session = await setupUserPassword(runtimeMode, email, password, db.users);
-      updateDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === session.user.id ? session.user : u)),
-      }));
-      setCurrentUser(session.user);
+      await completeAuthSession(session);
       onSuccess();
-    } catch (err: any) {
-      setError(err?.message || '设置密码失败');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '设置密码失败');
     } finally {
       setSubmitting(false);
     }
@@ -88,14 +137,10 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
     setSubmitting(true);
     try {
       const session = await loginWithPassword(runtimeMode, email, password, db.users);
-      updateDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === session.user.id ? session.user : u)),
-      }));
-      setCurrentUser(session.user);
+      await completeAuthSession(session);
       onSuccess();
-    } catch (err: any) {
-      setError(err?.message || '登录失败');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '登录失败');
     } finally {
       setSubmitting(false);
     }
@@ -112,19 +157,123 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
   return (
     <div className="min-h-screen w-full bg-[#F7F8FA] flex items-center justify-center p-6">
       <div className="w-full max-w-[440px] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-7 pt-7 pb-5 border-b border-slate-100">
-          <div className="flex items-center gap-2.5 mb-3">
+        <div className="px-7 pt-7 pb-5 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center">
               <Layers size={18} />
             </div>
             <div>
               <h1 className="text-base font-bold text-slate-900 tracking-tight">AIbase</h1>
-              <p className="text-xs text-slate-500">AI 能力统筹平台</p>
+              <p className="text-xs text-slate-500">
+                {runtimeMode === 'production' ? 'AI 能力统筹平台 · 生产控制台' : 'AI 能力统筹平台 · 本地演示版'}
+              </p>
             </div>
           </div>
+          {runtimeMode === 'demo' && (
+            <span className="px-2 py-0.5 text-[11px] font-medium rounded bg-amber-50 text-amber-700 border border-amber-200">
+              Demo
+            </span>
+          )}
         </div>
 
         <div className="p-7">
+          {step === 'claim-admin' && (
+            <form onSubmit={handleClaimAdmin} className="space-y-4">
+              <div className="bg-blue-50/70 border border-blue-200/70 rounded-lg px-3.5 py-2.5 text-xs text-blue-900">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-blue-600" />
+                  首次部署初始化 · 设置超级管理员
+                </div>
+                <p className="text-blue-700/90 mt-1">
+                  当前生产实例尚未设置管理员密码。请创建初始管理员凭据，完成后此引导入口将自动永久关闭。
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="claim-email" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  管理员企业邮箱
+                </label>
+                <div className="relative">
+                  <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="claim-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@company.com"
+                    className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                    autoFocus
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="claim-name" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  管理员名称
+                </label>
+                <div className="relative">
+                  <User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="claim-name"
+                    type="text"
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    placeholder="系统管理员"
+                    className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="claim-pwd" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  设置管理员密码（至少 8 位）
+                </label>
+                <div className="relative">
+                  <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="claim-pwd"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="请输入至少 8 位高强度密码"
+                    className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="claim-pwd2" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  确认管理员密码
+                </label>
+                <div className="relative">
+                  <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="claim-pwd2"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="请再次输入密码"
+                    className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="text-xs text-red-600 bg-red-50 border border-red-200/80 rounded-lg px-3 py-2">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <CheckCircle2 size={15} /> {submitting ? '正在初始化...' : '完成初始化并进入生产工作台'}
+              </button>
+            </form>
+          )}
+
           {step === 'email' && (
             <form onSubmit={handleCheckEmail} className="space-y-4">
               <div>
@@ -141,7 +290,7 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
                       setEmail(e.target.value);
                       if (error) setError('');
                     }}
-                    placeholder="name@aibase.internal"
+                    placeholder="name@company.com"
                     className="w-full h-10 pl-9 pr-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
                     autoFocus
                   />
@@ -157,7 +306,7 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 下一步 <ArrowRight size={15} />
               </button>
@@ -218,14 +367,14 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
                     setStep('email');
                     setError('');
                   }}
-                  className="px-4 h-10 border border-slate-200 text-slate-600 text-sm rounded-lg hover:bg-slate-50"
+                  className="px-4 h-10 border border-slate-200 text-slate-600 text-sm rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
                   返回
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-1.5"
+                  className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 size={15} /> 完成设密并进入工作台
                 </button>
@@ -246,7 +395,7 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
                     setStep('email');
                     setError('');
                   }}
-                  className="text-blue-600 hover:underline"
+                  className="text-blue-600 hover:underline cursor-pointer"
                 >
                   更换
                 </button>
@@ -276,41 +425,56 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
+                className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
               >
-                登录工作台
+                {submitting ? '正在验证...' : '登录工作台'}
               </button>
             </form>
           )}
 
-          {/* 快捷体验入口（用于验证受邀首次设密与管理员快速切回） */}
-          <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
-            <p className="text-[11px] font-medium text-slate-400">快速体验预设账号</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => quickFill('newbie@aibase.internal')}
-                className="px-3 py-2 text-left rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
-              >
-                <div className="text-xs font-medium text-slate-800">受邀新成员</div>
-                <div className="text-[11px] text-slate-400 truncate">体验首次设密流程</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const admin = db.users.find((u) => u.role === 'admin') || db.users[0];
-                  if (admin) {
-                    setCurrentUser(admin);
-                    onSuccess();
-                  }
-                }}
-                className="px-3 py-2 text-left rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
-              >
-                <div className="text-xs font-medium text-slate-800">管理员一键进入</div>
-                <div className="text-[11px] text-slate-400 truncate">admin@aibase.internal</div>
-              </button>
+          {/* 仅在独立 Demo 模式下显示预设演示账号快捷入口；生产环境严格禁止 */}
+          {runtimeMode === 'demo' && (
+            <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
+              <p className="text-[11px] font-medium text-slate-400">Demo 本地演示账号</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => quickFill('newbie@aibase.internal')}
+                  className="px-3 py-2 text-left rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-medium text-slate-800">受邀新成员</div>
+                  <div className="text-[11px] text-slate-400 truncate">体验首次设密流程</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const admin = db.users.find((u) => u.role === 'admin') || db.users[0];
+                    if (admin) {
+                      setCurrentUser(admin);
+                      onSuccess();
+                    }
+                  }}
+                  className="px-3 py-2 text-left rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-medium text-slate-800">演示管理员进入</div>
+                  <div className="text-[11px] text-slate-400 truncate">admin@aibase.internal</div>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* 仅当本地开发环境存在 /demo 静态产物时提供跳转入口（生产容器镜像不包含 /demo） */}
+          {runtimeMode === 'production' && hasDemoBundle && (
+            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span>需要离线示例数据演示环境？</span>
+              <a
+                href="./demo/"
+                className="text-blue-600 hover:underline font-medium inline-flex items-center gap-1"
+              >
+                打开独立静态 Demo <ExternalLink size={12} />
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,23 +1,163 @@
+# ==============================================================================
+# AIbase 生产全栈编排（默认零依赖本地 SQLite，按需通过 --profile 组合本地数据库或直连外部库）
+#
+# 常见启动示例：
+#   1. 默认轻量本地部署（内置 SQLite + 本地向量 + 本地加密会话）：
+#      docker compose up -d
+#   2. 本地 PostgreSQL(含 pgvector) + Redis：
+#      docker compose --env-file .env.production --profile pgvector --profile redis up -d
+#   3. 本地 MySQL 8 + Qdrant 向量库 + Redis：
+#      docker compose --env-file .env.production --profile mysql --profile qdrant --profile redis up -d
+#   4. 本地 MongoDB 7 + Milvus 向量库：
+#      docker compose --env-file .env.production --profile mongo --profile milvus up -d
+#   5. 连接已有外部数据库/云 RDS/Qdrant Cloud（无需启动任何本地数据库 profile）：
+#      docker compose --env-file .env.production up -d
+# ==============================================================================
+
 services:
   aibase:
     build:
       context: .
       dockerfile: Dockerfile
-    image: aibase-platform:latest
+    image: ${AIBASE_IMAGE:-aibase-platform:latest}
     container_name: aibase-platform
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:3000"
     environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - DATA_DIR=/app/data
-      # 生产环境建议取消注释并通过密钥管理工具注入初始管理员认领口令
-      # - ADMIN_BOOTSTRAP_PASSCODE=change-me-before-prod
+      NODE_ENV: production
+      PORT: 3000
+      DATA_DIR: /app/data
+      AIBASE_MASTER_KEY: ${AIBASE_MASTER_KEY:-}
+      ADMIN_BOOTSTRAP_PASSCODE: ${ADMIN_BOOTSTRAP_PASSCODE:-}
+      AIBASE_DB_AUTO_MIGRATE: ${AIBASE_DB_AUTO_MIGRATE:-true}
+      # 主业务库（sqlite | postgres | mysql | mongodb）
+      AIBASE_BIZ_DB_TYPE: ${AIBASE_BIZ_DB_TYPE:-sqlite}
+      AIBASE_BIZ_DB_MODE: ${AIBASE_BIZ_DB_MODE:-local}
+      AIBASE_BIZ_DB_URL: ${AIBASE_BIZ_DB_URL:-}
+      AIBASE_BIZ_DB_NAME: ${AIBASE_BIZ_DB_NAME:-aibase}
+      AIBASE_BIZ_DB_SSL: ${AIBASE_BIZ_DB_SSL:-false}
+      # 日志与审计库（follow_biz | sqlite | postgres | mysql | mongodb）
+      AIBASE_LOG_DB_TYPE: ${AIBASE_LOG_DB_TYPE:-follow_biz}
+      AIBASE_LOG_DB_MODE: ${AIBASE_LOG_DB_MODE:-local}
+      AIBASE_LOG_DB_URL: ${AIBASE_LOG_DB_URL:-}
+      AIBASE_LOG_DB_NAME: ${AIBASE_LOG_DB_NAME:-aibase_logs}
+      AIBASE_LOG_DB_SSL: ${AIBASE_LOG_DB_SSL:-false}
+      # 向量检索库（local | pgvector | qdrant | milvus）
+      AIBASE_VECTOR_DB_TYPE: ${AIBASE_VECTOR_DB_TYPE:-local}
+      AIBASE_VECTOR_DB_MODE: ${AIBASE_VECTOR_DB_MODE:-local}
+      AIBASE_VECTOR_DB_URL: ${AIBASE_VECTOR_DB_URL:-}
+      AIBASE_VECTOR_DB_API_KEY: ${AIBASE_VECTOR_DB_API_KEY:-}
+      AIBASE_VECTOR_COLLECTION: ${AIBASE_VECTOR_COLLECTION:-aibase_kb_chunks}
+      AIBASE_VECTOR_DIM: ${AIBASE_VECTOR_DIM:-256}
+      AIBASE_VECTOR_DB_SSL: ${AIBASE_VECTOR_DB_SSL:-false}
+      # 缓存与会话（local | redis）
+      AIBASE_CACHE_TYPE: ${AIBASE_CACHE_TYPE:-local}
+      AIBASE_CACHE_MODE: ${AIBASE_CACHE_MODE:-local}
+      AIBASE_REDIS_URL: ${AIBASE_REDIS_URL:-}
+      AIBASE_REDIS_PREFIX: ${AIBASE_REDIS_PREFIX:-aibase:}
     volumes:
       - aibase_data:/app/data
 
-  # 可选：若需要前端通过 OpenResty 托管静态页并反代 /api，可启用此服务（docker compose --profile openresty up -d）
+  # ==================== 可选本地业务数据库 ====================
+  postgres:
+    image: postgres:16-alpine
+    container_name: aibase-postgres
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aibase}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aibase}
+    volumes:
+      - aibase_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aibase} -d ${POSTGRES_DB:-aibase}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgvector:
+    image: pgvector/pgvector:pg16
+    container_name: aibase-pgvector
+    profiles: ["pgvector"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aibase}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aibase}
+    volumes:
+      - aibase_pgvector_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aibase} -d ${POSTGRES_DB:-aibase}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql:
+    image: mysql:8.4
+    container_name: aibase-mysql
+    profiles: ["mysql"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_mysql_root}
+      MYSQL_USER: ${MYSQL_USER:-aibase}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me_mysql_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-aibase}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - aibase_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo:
+    image: mongo:7
+    container_name: aibase-mongo
+    profiles: ["mongo"]
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-aibase}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-change_me_mongo_password}
+    volumes:
+      - aibase_mongo_data:/data/db
+
+  # ==================== 可选本地向量数据库 ====================
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: aibase-qdrant
+    profiles: ["qdrant"]
+    restart: unless-stopped
+    volumes:
+      - aibase_qdrant_data:/qdrant/storage
+
+  milvus:
+    image: milvusdb/milvus:v2.4.15
+    container_name: aibase-milvus
+    profiles: ["milvus"]
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      COMMON_STORAGETYPE: local
+    volumes:
+      - aibase_milvus_data:/var/lib/milvus
+
+  # ==================== 可选本地缓存与反代 ====================
+  redis:
+    image: redis:7-alpine
+    container_name: aibase-redis
+    profiles: ["redis"]
+    restart: unless-stopped
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"; else exec redis-server --appendonly yes; fi'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    volumes:
+      - aibase_redis_data:/data
+
   openresty:
     image: openresty/openresty:alpine
     container_name: aibase-openresty
@@ -33,3 +173,10 @@ services:
 
 volumes:
   aibase_data:
+  aibase_pg_data:
+  aibase_pgvector_data:
+  aibase_mysql_data:
+  aibase_mongo_data:
+  aibase_qdrant_data:
+  aibase_milvus_data:
+  aibase_redis_data:

@@ -17,7 +17,8 @@ interface EndpointChoice {
 }
 
 export function ApiPlaygroundModal({ biz, onClose }: Props) {
-  const { db, refreshFromServer } = usePlatform();
+  const { db, runtimeMode, refreshFromServer } = usePlatform();
+  const isDemo = runtimeMode === 'demo';
 
   const endpointChoices = useMemo<EndpointChoice[]>(() => {
     const appMap = new Map<string, { id: string; name: string; type: AppType }>([
@@ -116,11 +117,14 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
   const curlCommand = useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
     if (!current) return '';
+    if (isDemo) {
+      return `// Demo 模式：浏览器本地开放 API 引擎（无需后端服务）\nawait window.aibaseLocalApi.request(${JSON.stringify(current.path)}, {\n  method: ${JSON.stringify(current.method)},\n  token: ${JSON.stringify(customToken)},\n${current.method === 'POST' ? `  body: ${requestBody.trim() || '{}'},\n` : ''}});`;
+    }
     if (current.method === 'GET') {
       return `curl -X GET "${origin}${current.path}" \\\n  -H "Authorization: Bearer ${customToken}"`;
     }
     return `curl -X POST "${origin}${current.path}" \\\n  -H "Authorization: Bearer ${customToken}" \\\n  -H "Content-Type: application/json" \\\n  -d '${requestBody.replace(/\n/g, ' ').trim()}'`;
-  }, [current, customToken, requestBody]);
+  }, [current, customToken, requestBody, isDemo]);
 
   const handleSend = async () => {
     if (!current) return;
@@ -162,8 +166,10 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
         body: formatted,
         taskId,
       });
-      // 实时刷新平台数据，使新任务与风控审计日志立即同步至各页面
-      await refreshFromServer();
+      if (!isDemo) {
+        // 生产模式：拉取服务端最新任务与风控审计日志
+        await refreshFromServer();
+      }
       if (res.ok) {
         toast.success(`请求成功 (HTTP ${res.status} · ${latencyMs}ms)`);
       } else {
@@ -183,6 +189,11 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
           <div className="flex items-center gap-2.5">
             <Terminal size={16} className="text-blue-600" />
             <h3 className="text-sm font-semibold text-slate-900">在线 API 联调实测台 · {biz.name}</h3>
+            {isDemo && (
+              <span className="px-2 py-0.5 text-[11px] font-medium rounded bg-amber-50 text-amber-700 border border-amber-200">
+                本地开放 API 引擎（零后端）
+              </span>
+            )}
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer">
             <X size={16} />
@@ -226,11 +237,11 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
                     type="button"
                     onClick={() => {
                       void navigator.clipboard.writeText(curlCommand);
-                      toast.success('已复制可执行 cURL 命令');
+                      toast.success(isDemo ? '已复制本地调用代码' : '已复制可执行 cURL 命令');
                     }}
                     className="text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Copy size={12} /> 复制 cURL
+                    <Copy size={12} /> {isDemo ? '复制本地调用代码' : '复制 cURL'}
                   </button>
                 </div>
                 {current?.method === 'POST' ? (
@@ -242,13 +253,15 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
                   />
                 ) : (
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-slate-500">
-                    GET 请求无需请求体，点击右侧发送即可直接向服务端发起真实调用。
+                    GET 请求无需请求体，点击右侧发送即可直接发起调用。
                   </div>
                 )}
               </div>
 
               <div>
-                <div className="font-medium text-slate-700 mb-1">cURL 预览</div>
+                <div className="font-medium text-slate-700 mb-1">
+                  {isDemo ? '本地浏览器 API 调用示例（控制台可直接执行）' : 'cURL 预览'}
+                </div>
                 <pre className="p-3 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 overflow-x-auto whitespace-pre-wrap break-all">
                   {curlCommand}
                 </pre>
@@ -258,7 +271,9 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
             {/* 右列：真实响应结果 */}
             <div className="flex flex-col">
               <div className="flex items-center justify-between mb-1">
-                <span className="font-medium text-slate-700">服务端实时响应</span>
+                <span className="font-medium text-slate-700">
+                  {isDemo ? '本地引擎实时响应' : '服务端实时响应'}
+                </span>
                 {responseState && (
                   <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
                     <span
@@ -301,7 +316,7 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
               onClick={handleSend}
               className="px-5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
-              <Send size={13} /> {sending ? '请求发送中...' : '发送真实请求'}
+              <Send size={13} /> {sending ? '请求发送中...' : isDemo ? '发送本地请求' : '发送真实请求'}
             </button>
           </div>
         </div>

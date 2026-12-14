@@ -2,16 +2,18 @@ import React, { useState } from 'react';
 import { Plus, Eye, Trash2, X, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../../store/platformStore';
+import { runEvaluationJob } from '../../services/dataAdapter';
 import type { ModelEvaluationCase, ModelEvaluationJob } from '../../types/platform';
 import { ConfirmModal } from '../platform/ConfirmModal';
 
 export function ModelEvaluationPanel() {
-  const { db, createEvaluationJob, deleteEvaluationJob } = usePlatform();
+  const { db, runtimeMode, createEvaluationJob, deleteEvaluationJob, updateDb, refreshFromServer } = usePlatform();
   const evaluations = db.evaluations || [];
   const models = db.models.filter((m) => m.enabled);
   const datasets = db.datasets || [];
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [runningEval, setRunningEval] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelEvaluationJob | null>(null);
 
@@ -24,7 +26,7 @@ export function ModelEvaluationPanel() {
 
   const inspectEv = evaluations.find((e) => e.id === inspectId) || null;
 
-  const handleRunEval = (e: React.FormEvent) => {
+  const handleRunEval = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
       toast.error('请输入评测任务名称');
@@ -34,6 +36,43 @@ export function ModelEvaluationPanel() {
     const samples = (ds?.samples || []).slice(0, 6);
     if (samples.length === 0) {
       toast.error('所选数据集暂无可用样本');
+      return;
+    }
+
+    if (runtimeMode === 'production') {
+      const evalId = `eval_${Date.now().toString().slice(-6)}`;
+      const pendingJob: ModelEvaluationJob = {
+        id: evalId,
+        name: form.name.trim(),
+        modelId: form.modelId,
+        baselineModelId: form.baselineModelId || undefined,
+        datasetId: form.datasetId,
+        datasetName: ds?.name || form.datasetId,
+        status: 'running',
+        totalSamples: samples.length,
+        accuracyScore: 0,
+        instructionScore: 0,
+        safetyPassRate: 0,
+        avgLatencyMs: 0,
+        cases: [],
+        createdAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      };
+      setRunningEval(true);
+      try {
+        updateDb((prev) => ({ ...prev, evaluations: [pendingJob, ...(prev.evaluations || [])] }));
+        await new Promise((r) => setTimeout(r, 250));
+        const res = await runEvaluationJob('production', evalId);
+        await refreshFromServer();
+        if (res.ok) {
+          setCreateOpen(false);
+          setInspectId(evalId);
+          toast.success(`真实批量评测完成，综合准确率 ${res.evaluation?.accuracyScore ?? 0}%`);
+        } else {
+          toast.error(res.error || '模型评测失败，请检查模型渠道密钥或自建推理服务状态');
+        }
+      } finally {
+        setRunningEval(false);
+      }
       return;
     }
 
@@ -74,15 +113,19 @@ export function ModelEvaluationPanel() {
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
-        <div className="text-xs text-slate-600">
-          评测报告总数 <strong className="text-slate-900 tabular-nums">{evaluations.length}</strong>
+    <div className="h-full flex flex-col bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-5">
+          <h1 className="text-sm font-semibold text-slate-900">模型评测</h1>
+          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+          <div className="text-xs text-slate-600 tabular-nums">
+            评测报告 <strong className="text-slate-900">{evaluations.length}</strong>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-1.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Plus size={14} /> 发起模型评测
         </button>
@@ -313,9 +356,10 @@ export function ModelEvaluationPanel() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+                disabled={runningEval}
+                className="px-4 py-1.5 font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-60 cursor-pointer"
               >
-                立即运行评测
+                {runningEval ? '评测执行中...' : '立即运行评测'}
               </button>
             </div>
           </form>

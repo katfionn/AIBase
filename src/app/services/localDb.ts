@@ -2,12 +2,13 @@ import type { PlatformDatabase } from '../types/platform';
 import { createSeedDatabase } from '../data/seedDatabase';
 import { formatDateTime } from '../utils/formatDate';
 import { hydratePlatformDatabase } from '../utils/hydrateDb';
+import { readDatabaseFromBoundDir, writeDatabaseToBoundDir } from './localDirStorage';
 
 const IDB_NAME = 'aibase_platform_db';
 const IDB_VERSION = 1;
 const IDB_STORE = 'snapshots';
 const SNAPSHOT_KEY = 'primary';
-const LS_BACKUP_KEY = 'aibase_platform_db_v2';
+const LS_BACKUP_KEY = 'aibase_demo_db_v3';
 
 function openIndexedDB(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
@@ -54,7 +55,17 @@ export function hydrateDatabase(candidate: PlatformDatabase): PlatformDatabase {
 }
 
 export async function loadLocalDatabase(): Promise<PlatformDatabase> {
-  // 1. 优先从 IndexedDB 读取（大容量，适合存储图标裁剪图与多条执行记录）
+  // 1. 若 Demo 用户绑定了本地目录并已授予读写权限，优先从本地目录读取 aibase-demo-db.json
+  try {
+    const fromDir = await readDatabaseFromBoundDir();
+    if (validateDatabaseShape(fromDir)) {
+      return hydrateDatabase(fromDir);
+    }
+  } catch {
+    // 目录权限未授或文件尚不存在，回退至浏览器本地库
+  }
+
+  // 2. 优先从 IndexedDB 读取（大容量，适合存储图标裁剪图与多条执行记录）
   const idb = await openIndexedDB();
   if (idb) {
     try {
@@ -74,7 +85,7 @@ export async function loadLocalDatabase(): Promise<PlatformDatabase> {
     }
   }
 
-  // 2. 降级读取 localStorage 备份
+  // 3. 降级读取 localStorage 备份
   try {
     const raw = window.localStorage.getItem(LS_BACKUP_KEY);
     if (raw) {
@@ -87,13 +98,13 @@ export async function loadLocalDatabase(): Promise<PlatformDatabase> {
     // 忽略损坏缓存
   }
 
-  // 3. 首次访问：初始化种子数据并写入本地库
+  // 4. 首次访问 Demo：初始化丰富的示例种子数据并写入本地库
   const seed = createSeedDatabase();
   await saveLocalDatabase(seed);
   return seed;
 }
 
-export async function saveLocalDatabase(db: PlatformDatabase): Promise<void> {
+export async function saveLocalDatabase(db: PlatformDatabase): Promise<{ dirSynced: boolean; dirError?: string }> {
   const stamped: PlatformDatabase = {
     ...db,
     updatedAt: formatDateTime(),
@@ -125,8 +136,12 @@ export async function saveLocalDatabase(db: PlatformDatabase): Promise<void> {
   try {
     window.localStorage.setItem(LS_BACKUP_KEY, JSON.stringify(stamped));
   } catch {
-    // Quota exceeded on large base64 assets: IndexedDB already persisted it
+    // Quota exceeded on large base64 assets
   }
+
+  // 若绑定了本地目录，静默同步写入 aibase-demo-db.json
+  const dirSynced = await writeDatabaseToBoundDir(stamped);
+  return { dirSynced };
 }
 
 export async function resetLocalDatabase(): Promise<PlatformDatabase> {

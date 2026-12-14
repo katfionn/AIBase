@@ -1,8 +1,28 @@
-import type { PlatformDatabase, UserAccount, TaskRecord } from '../types/platform';
-import { loadLocalDatabase, saveLocalDatabase, resetLocalDatabase, hydrateDatabase } from './localDb';
+import type {
+  ModelDeployment,
+  ModelEvaluationJob,
+  PlatformDatabase,
+  TaskRecord,
+  UserAccount,
+} from '../types/platform';
+import { loadLocalDatabase, saveLocalDatabase, resetLocalDatabase } from './localDb';
+import { hydrateProductionDatabase } from '../data/productionBootstrap';
 import { formatDateTime } from '../utils/formatDate';
+import { simulateDemoDeployment } from './demoLocalApiEngine';
 
-export type RuntimeMode = 'fullstack' | 'standalone';
+export type RuntimeMode = 'production' | 'demo';
+
+export interface RuntimeEnvironment {
+  mode: RuntimeMode;
+  hasDemoBundle: boolean;
+  needsAdminClaim: boolean;
+}
+
+export interface BootstrapStatus {
+  needsAdminClaim: boolean;
+  hasEnvPasscode: boolean;
+  defaultAdminEmail: string;
+}
 
 export interface AuthSession {
   token: string;
@@ -16,8 +36,8 @@ export interface EmailCheckResult {
   status?: UserAccount['status'];
 }
 
-const STANDALONE_FORCED = import.meta.env.VITE_APP_MODE === 'standalone';
-const LOCAL_PWD_STORE_KEY = 'aibase_standalone_pwd_hashes_v1';
+const DEMO_FORCED = import.meta.env.VITE_APP_MODE === 'demo' || import.meta.env.VITE_APP_MODE === 'standalone';
+const LOCAL_PWD_STORE_KEY = 'aibase_demo_pwd_hashes_v1';
 
 // 内存态会话令牌（严禁写入 localStorage / sessionStorage）
 let inMemoryToken: string | null = null;
@@ -46,7 +66,7 @@ async function sha256Hex(text: string): Promise<string> {
     .join('');
 }
 
-function getStandaloneHashes(): Record<string, string> {
+function getDemoHashes(): Record<string, string> {
   try {
     return JSON.parse(window.localStorage.getItem(LOCAL_PWD_STORE_KEY) || '{}');
   } catch {
@@ -54,9 +74,9 @@ function getStandaloneHashes(): Record<string, string> {
   }
 }
 
-function saveStandaloneHash(email: string, hash: string) {
+function saveDemoHash(email: string, hash: string) {
   try {
-    const map = getStandaloneHashes();
+    const map = getDemoHashes();
     map[email.toLowerCase()] = hash;
     window.localStorage.setItem(LOCAL_PWD_STORE_KEY, JSON.stringify(map));
   } catch {
@@ -64,67 +84,121 @@ function saveStandaloneHash(email: string, hash: string) {
   }
 }
 
-export async function detectRuntimeMode(): Promise<RuntimeMode> {
-  if (STANDALONE_FORCED) return 'standalone';
+/**
+ * 严格区分生产环境与独立 Demo 形态：
+ * - Demo 构建产物（VITE_APP_MODE=demo）零网络探测、零后端依赖，直接返回 demo；
+ * - 生产构建产物向 /api/health 探测生产服务端状态。
+ */
+export async function detectRuntimeEnvironment(): Promise<RuntimeEnvironment> {
+  if (DEMO_FORCED) {
+    return { mode: 'demo', hasDemoBundle: false, needsAdminClaim: false };
+  }
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1400);
+    const timer = setTimeout(() => controller.abort(), 2000);
     const res = await fetch('/api/health', { signal: controller.signal });
     clearTimeout(timer);
     if (res.ok) {
       const json = await res.json();
       if (json && json.service === 'aibase-server') {
-        return 'fullstack';
+        return {
+          mode: 'production',
+          hasDemoBundle: Boolean(json.hasDemoBundle),
+          needsAdminClaim: Boolean(json.needsAdminClaim),
+        };
       }
     }
   } catch {
-    // 无后端或纯 OpenResty 静态托管环境：自动降级为纯前端本地数据库模式
+    // 无生产后端响应时回退为本地演示模式
   }
-  return 'standalone';
+  return { mode: 'demo', hasDemoBundle: false, needsAdminClaim: false };
+}
+
+export async function fetchBootstrapStatus(mode: RuntimeMode): Promise<BootstrapStatus> {
+  if (mode !== 'production') {
+    return { needsAdminClaim: false, hasEnvPasscode: false, defaultAdminEmail: 'admin@aibase.internal' };
+  }
+  const res = await fetch('/api/auth/bootstrap-status');
+  if (!res.ok) {
+    throw new Error('无法获取服务端初始化状态');
+  }
+  return res.json();
+}
+
+export async function claimInitialAdmin(
+  email: string,
+  name: string,
+  password: string
+): Promise<AuthSession> {
+  const res = await fetch('/api/auth/claim-admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: email.replace(/\s+/g, '').toLowerCase(),
+      name: name.trim(),
+      password,
+    }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.error || '管理员初始化失败');
+  }
+  setAuthToken(payload.token);
+  return payload;
 }
 
 export async function fetchDatabase(mode: RuntimeMode): Promise<PlatformDatabase> {
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch('/api/db', { headers: authHeaders() });
-    if (res.ok) {
-      const data = hydrateDatabase(await res.json());
-      // 同步一份只读快照至浏览器本地，便于断网回退
-      void saveLocalDatabase(data);
-      return data;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `拉取生产数据失败 (HTTP ${res.status})`);
     }
+    return hydrateProductionDatabase(await res.json());
   }
   return loadLocalDatabase();
 }
 
 export async function persistDatabase(mode: RuntimeMode, db: PlatformDatabase): Promise<void> {
-  // 无论何种模式都先更新浏览器本地库，保证离线体验零丢失
-  await saveLocalDatabase(db);
-  if (mode === 'fullstack') {
-    try {
-      await fetch('/api/db', {
-        method: 'PUT',
-        headers: authHeaders(),
-        body: JSON.stringify(db),
-      });
-    } catch {
-      // 网络短暂异常时已在本地持久化
+  if (mode === 'production') {
+    if (!inMemoryToken) return;
+    const res = await fetch('/api/db', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(db),
+    });
+    if (!res.ok) {
+      console.error('生产库保存失败', res.status);
     }
+    return;
   }
+  await saveLocalDatabase(db);
 }
 
 export async function resetDatabase(mode: RuntimeMode): Promise<PlatformDatabase> {
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch('/api/db/reset', {
       method: 'POST',
       headers: authHeaders(),
     });
-    if (res.ok) {
-      const db = await res.json();
-      await saveLocalDatabase(db);
-      return db;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || '重置生产配置失败');
     }
+    return hydrateProductionDatabase(await res.json());
   }
   return resetLocalDatabase();
+}
+
+export async function logoutSession(mode: RuntimeMode): Promise<void> {
+  if (mode === 'production' && inMemoryToken) {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() });
+    } catch {
+      // ignore
+    }
+  }
+  setAuthToken(null);
 }
 
 export async function checkEmailAccount(
@@ -133,9 +207,13 @@ export async function checkEmailAccount(
   currentUsers: UserAccount[]
 ): Promise<EmailCheckResult> {
   const normalized = email.trim().toLowerCase();
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch(`/api/auth/check-email?email=${encodeURIComponent(normalized)}`);
-    if (res.ok) return res.json();
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || '账号校验失败');
+    }
+    return res.json();
   }
   const found = currentUsers.find((u) => u.email.toLowerCase() === normalized);
   if (!found) return { exists: false, needsPasswordSetup: false };
@@ -154,13 +232,13 @@ export async function setupUserPassword(
   currentUsers: UserAccount[]
 ): Promise<AuthSession> {
   const normalized = email.trim().toLowerCase();
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch('/api/auth/setup-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: normalized, password }),
     });
-    const payload = await res.json();
+    const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || '密码设置失败');
     setAuthToken(payload.token);
     return payload;
@@ -170,14 +248,14 @@ export async function setupUserPassword(
   if (!found) throw new Error('该邮箱未被管理员邀请，请联系管理员在成员管理中添加');
   if (found.status === 'disabled') throw new Error('该账号已被禁用');
   const hash = await sha256Hex(`aibase:${normalized}:${password}`);
-  saveStandaloneHash(normalized, hash);
+  saveDemoHash(normalized, hash);
   const activeUser: UserAccount = {
     ...found,
     hasPassword: true,
     status: 'active',
     lastLoginAt: formatDateTime(),
   };
-  const token = `standalone_${Date.now()}`;
+  const token = `demo_${Date.now()}`;
   setAuthToken(token);
   return { token, user: activeUser };
 }
@@ -189,13 +267,13 @@ export async function loginWithPassword(
   currentUsers: UserAccount[]
 ): Promise<AuthSession> {
   const normalized = email.trim().toLowerCase();
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: normalized, password }),
     });
-    const payload = await res.json();
+    const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || '邮箱或密码不正确');
     setAuthToken(payload.token);
     return payload;
@@ -206,7 +284,7 @@ export async function loginWithPassword(
   if (found.status === 'disabled') throw new Error('该账号已被停用');
   if (!found.hasPassword) throw new Error('首次登录请先完成初始密码设置');
 
-  const hashes = getStandaloneHashes();
+  const hashes = getDemoHashes();
   const savedHash = hashes[normalized];
   if (savedHash) {
     const inputHash = await sha256Hex(`aibase:${normalized}:${password}`);
@@ -219,7 +297,7 @@ export async function loginWithPassword(
     ...found,
     lastLoginAt: formatDateTime(),
   };
-  const token = `standalone_${Date.now()}`;
+  const token = `demo_${Date.now()}`;
   setAuthToken(token);
   return { token, user: activeUser };
 }
@@ -228,22 +306,47 @@ export async function testChannelLatency(
   mode: RuntimeMode,
   channelId: number
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
-  if (mode === 'fullstack') {
-    try {
-      const res = await fetch(`/api/channels/${channelId}/test`, {
-        method: 'POST',
-        headers: authHeaders(),
-      });
-      if (res.ok) return res.json();
-    } catch {
-      // fallthrough
+  if (mode === 'production') {
+    const res = await fetch(`/api/channels/${channelId}/test`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        latencyMs: Number(json.latencyMs) || 0,
+        message: json.message || json.error || `渠道探测失败 (HTTP ${res.status})`,
+      };
     }
+    return json;
   }
-  const latencyMs = 110 + Math.floor(Math.random() * 240);
+  const latencyMs = 95 + Math.floor(Math.random() * 140);
   return {
     ok: true,
     latencyMs,
-    message: `渠道连通性正常（响应 ${latencyMs}ms）`,
+    message: `演示环境连通性模拟正常（${latencyMs}ms）`,
+  };
+}
+
+export async function testNotificationChannel(
+  mode: RuntimeMode,
+  channelId: number
+): Promise<{ ok: boolean; message: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/notifications/${channelId}/test`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      message: json.message || json.error || (res.ok ? '测试消息推送成功' : `推送失败 (HTTP ${res.status})`),
+    };
+  }
+  return {
+    ok: true,
+    message: '本地 Demo 模式已模拟发送测试告警消息（生产环境将真实向 Webhook/飞书/钉钉外发）',
   };
 }
 
@@ -251,19 +354,16 @@ export async function saveChannelSecret(
   mode: RuntimeMode,
   channelId: number,
   apiKey: string
-): Promise<{ ok: boolean; apiKeyMasked?: string }> {
-  if (mode !== 'fullstack' || !apiKey.trim()) return { ok: true };
-  try {
-    const res = await fetch(`/api/channels/${channelId}/secret`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ apiKey: apiKey.trim() }),
-    });
-    if (res.ok) return res.json();
-  } catch {
-    // ignore
-  }
-  return { ok: false };
+): Promise<{ ok: boolean; apiKeyMasked?: string; error?: string }> {
+  if (mode !== 'production' || !apiKey.trim()) return { ok: true };
+  const res = await fetch(`/api/channels/${channelId}/secret`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ apiKey: apiKey.trim() }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: json.error || '保存渠道密钥失败' };
+  return json;
 }
 
 export async function saveComputeNodeSecret(
@@ -271,41 +371,219 @@ export async function saveComputeNodeSecret(
   nodeId: string,
   apiToken: string
 ): Promise<{ ok: boolean; apiTokenMasked?: string }> {
-  if (mode !== 'fullstack' || !apiToken.trim()) return { ok: true };
-  try {
-    const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/secret`, {
+  if (mode !== 'production' || !apiToken.trim()) return { ok: true };
+  const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/secret`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ apiToken: apiToken.trim() }),
+  });
+  if (!res.ok) return { ok: false };
+  return res.json();
+}
+
+export async function saveComputeNodeCredentials(
+  mode: RuntimeMode,
+  nodeId: string,
+  payload: {
+    sshAuthType: 'private_key' | 'password';
+    sshPrivateKey?: string;
+    sshPassword?: string;
+    sshPassphrase?: string;
+  }
+): Promise<{ ok: boolean; sshCredentialMasked?: string; error?: string }> {
+  if (mode !== 'production') {
+    return {
+      ok: true,
+      sshCredentialMasked:
+        payload.sshAuthType === 'private_key' ? 'SHA256:••••demo (私钥)' : '密码凭证 ••••',
+    };
+  }
+  const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/credentials`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: json.error || '保存 SSH 凭证失败' };
+  return json;
+}
+
+export async function inspectComputeNode(
+  mode: RuntimeMode,
+  nodeId: string
+): Promise<{
+  ok: boolean;
+  mode?: 'real_ssh' | 'agent_heartbeat' | 'demo_sandbox';
+  latencyMs: number;
+  message: string;
+  rawOutput?: string;
+}> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/inspect`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({ apiToken: apiToken.trim() }),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      mode: json.mode,
+      latencyMs: Number(json.latencyMs) || 0,
+      message: json.message || json.error || `体检请求失败 (HTTP ${res.status})`,
+      rawOutput: json.rawOutput,
+    };
+  }
+  return {
+    ok: true,
+    mode: 'demo_sandbox',
+    latencyMs: 6,
+    message: 'Demo 沙箱模式体检通过（生产部署版本将通过 SSH 真实采集 nvidia-smi 与 Docker 环境）',
+  };
+}
+
+export async function bootstrapComputeNode(
+  mode: RuntimeMode,
+  nodeId: string,
+  executeRemote: boolean
+): Promise<{
+  ok: boolean;
+  executed?: boolean;
+  script: string;
+  stdout?: string;
+  stderr?: string;
+  message: string;
+}> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/bootstrap`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ executeRemote }),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      executed: Boolean(json.executed),
+      script: json.script || '',
+      stdout: json.stdout,
+      stderr: json.stderr,
+      message: json.message || json.error || '初始化请求完成',
+    };
+  }
+  return {
+    ok: true,
+    executed: false,
+    script: '#!/usr/bin/env bash\nsudo mkdir -p /data/models && nvidia-smi',
+    message: 'Demo 模式下已生成标准 Linux GPU 初始化脚本',
+  };
+}
+
+export async function fetchNodeAgentScript(
+  mode: RuntimeMode,
+  nodeId: string
+): Promise<{ ok: boolean; oneLiner: string; script: string; tokenMasked?: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/agent-script?format=json`, {
+      headers: authHeaders(),
     });
     if (res.ok) return res.json();
-  } catch {
-    // ignore
+    const err = await res.json().catch(() => ({}));
+    return {
+      ok: false,
+      oneLiner: '',
+      script: `# 获取 Agent 脚本失败：${err.error || `HTTP ${res.status}`}`,
+    };
   }
-  return { ok: false };
+  return {
+    ok: true,
+    oneLiner: `# Demo 离线演示模式无中心服务端；部署生产版本后可生成带签名 Token 的 Linux Agent 安装命令`,
+    script: '# Demo 离线模式仅展示示例节点状态，连接真实 GPU 机器请使用生产全栈部署版本',
+  };
+}
+
+export async function deployModelToLinuxNode(
+  mode: RuntimeMode,
+  deploymentId: string,
+  payload: {
+    deployment: Record<string, unknown>;
+    hfToken?: string;
+    serviceApiKey?: string;
+  }
+): Promise<{ ok: boolean; deployment?: ModelDeployment; error?: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/deployments/${encodeURIComponent(deploymentId)}/deploy`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      deployment: json.deployment,
+      error: json.error || (!res.ok ? `部署失败 (HTTP ${res.status})` : undefined),
+    };
+  }
+  return simulateDemoDeployment({
+    deployment: payload.deployment as unknown as ModelDeployment,
+    workerNodes: [],
+    existingDeployments: [],
+  });
+}
+
+export async function runDeploymentAction(
+  mode: RuntimeMode,
+  deploymentId: string,
+  action: 'start' | 'stop' | 'restart' | 'health' | 'logs' | 'undeploy'
+): Promise<{
+  ok: boolean;
+  action: string;
+  message: string;
+  status?: ModelDeployment['status'];
+  logs?: string[];
+  latencyMs?: number;
+}> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/deployments/${encodeURIComponent(deploymentId)}/action`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ action }),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      action,
+      message: json.message || json.error || `操作失败 (HTTP ${res.status})`,
+      status: json.status,
+      logs: json.logs,
+      latencyMs: json.latencyMs,
+    };
+  }
+  return { ok: true, action, message: `Demo 沙箱已完成操作：${action}` };
 }
 
 export async function probeComputeNode(
   mode: RuntimeMode,
   nodeId: string
 ): Promise<{ ok: boolean; latencyMs: number; gpuUtilPct?: number; checkedAt?: string; message: string }> {
-  if (mode === 'fullstack') {
-    try {
-      const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/probe`, {
-        method: 'POST',
-        headers: authHeaders(),
-      });
-      if (res.ok) return res.json();
-    } catch {
-      // fallthrough
+  if (mode === 'production') {
+    const res = await fetch(`/api/compute-nodes/${encodeURIComponent(nodeId)}/probe`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        latencyMs: 0,
+        message: json.message || json.error || `节点探测失败 (HTTP ${res.status})`,
+      };
     }
+    return json;
   }
   const latencyMs = 3 + Math.floor(Math.random() * 8);
   return {
     ok: true,
     latencyMs,
     checkedAt: formatDateTime(),
-    message: `节点 Agent 心跳正常（延迟 ${latencyMs}ms）`,
+    message: `Demo 节点心跳正常（延迟 ${latencyMs}ms）`,
   };
 }
 
@@ -324,27 +602,75 @@ export async function invokeModelDeployment(
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
   guardrail_status?: string;
 }> {
-  if (mode === 'fullstack') {
+  if (mode === 'production') {
     const res = await fetch(`/api/deployments/${encodeURIComponent(deploymentId)}/invoke`, {
       method: 'POST',
       headers: authHeaders(),
       body: JSON.stringify(payload),
     });
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, error: json.error || '推理请求失败', request_id: json.requestId, task_id: json.taskId };
+      return {
+        ok: false,
+        error: json.error || `推理请求失败 (HTTP ${res.status})`,
+        request_id: json.requestId,
+        task_id: json.taskId,
+      };
     }
     return { ok: true, ...json };
   }
-  const latencyMs = 260 + Math.floor(Math.random() * 320);
+  const latencyMs = 180 + Math.floor(Math.random() * 220);
   return {
     ok: true,
-    output: `自建集群推理响应：已完成对「${payload.prompt.slice(0, 60)}」的生成。`,
+    output: `[Demo 本地模拟推理] 已完成对「${payload.prompt.slice(0, 60)}」的生成。`,
     ttft_ms: Math.round(latencyMs * 0.35),
     latency_ms: latencyMs,
     usage: { prompt_tokens: 48, completion_tokens: 112, total_tokens: 160 },
     guardrail_status: 'passed',
   };
+}
+
+export async function runTrainingAction(
+  mode: RuntimeMode,
+  jobId: string,
+  action: 'start' | 'logs' | 'stop'
+): Promise<{ ok: boolean; stdout?: string; stderr?: string; message: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/training/${encodeURIComponent(jobId)}/action`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ action }),
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && json.ok),
+      stdout: json.stdout,
+      stderr: json.stderr,
+      message: json.message || json.error || `训练控制失败 (HTTP ${res.status})`,
+    };
+  }
+  return {
+    ok: true,
+    message: `Demo 沙箱已执行训练控制：${action}`,
+  };
+}
+
+export async function runEvaluationJob(
+  mode: RuntimeMode,
+  evalId: string
+): Promise<{ ok: boolean; evaluation?: ModelEvaluationJob; error?: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/evaluations/${encodeURIComponent(evalId)}/run`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: json.error || `评测执行失败 (HTTP ${res.status})` };
+    }
+    return { ok: true, evaluation: json.evaluation };
+  }
+  return { ok: true };
 }
 
 export async function executeAppDryRun(
@@ -367,38 +693,31 @@ export async function executeAppDryRun(
   const estTokens = Math.max(120, Math.round((payload.userInput.length + (payload.promptPreview?.length || 0)) * 1.4));
   const estCredits = Number(((estTokens / 1000) * 1.2 + 0.3).toFixed(2));
 
-  if (mode === 'fullstack') {
-    try {
-      const res = await fetch('/api/apps/test-run', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.task) {
-          json.task.businessLine = targetBizLine;
-          json.task.modelId = payload.modelId || json.task.modelId;
-          json.task.estimatedTokens = estTokens;
-          json.task.estimatedCredits = estCredits;
-        }
-        return json;
-      }
-    } catch {
-      // fallthrough to local engine
+  // 生产模式：严禁静默降级为假输出，必须真实调用服务端并透传真实错误
+  if (mode === 'production') {
+    const res = await fetch('/api/apps/test-run', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.error || `上游模型推理失败 (HTTP ${res.status})`);
     }
+    return json;
   }
 
-  const latencyMs = 420 + Math.floor(Math.random() * 680);
+  // Demo 纯前端模式：本地执行引擎（不发任何 /api/* 请求）
+  const latencyMs = 280 + Math.floor(Math.random() * 420);
   const nowStr = formatDateTime();
   const capPrefix = (payload.capabilityId || 'text/').split('/')[0];
   let output = '';
   if (capPrefix === 'img') {
-    output = `[视觉生成完成 · ${payload.capabilityId}]\n实际发送给底模的完整提示词：\n${payload.promptPreview || payload.userInput}\n\n输出产物：已渲染 1024×1024 商业成图（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 本地视觉生成 · ${payload.capabilityId}]\n实际组装提示词：\n${payload.promptPreview || payload.userInput}\n\n输出规格：1024×1024 商业成图（耗时 ${latencyMs}ms）。`;
   } else if (capPrefix === 'audio') {
-    output = `[音频合成完成 · ${payload.capabilityId}]\n待合成文本：${payload.promptPreview || payload.userInput}\n输出格式：MP3 / 44.1kHz（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 本地音频合成 · ${payload.capabilityId}]\n待合成文本：${payload.promptPreview || payload.userInput}\n输出格式：MP3 / 44.1kHz（耗时 ${latencyMs}ms）。`;
   } else if (capPrefix === 'video') {
-    output = `[视频生成完成 · ${payload.capabilityId}]\n分镜镜头指令：${payload.promptPreview || payload.userInput}\n输出规格：1080p · 24fps（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 本地视频生成 · ${payload.capabilityId}]\n分镜镜头指令：${payload.promptPreview || payload.userInput}\n输出规格：1080p · 24fps（耗时 ${latencyMs}ms）。`;
   } else {
     const toolsNote =
       payload.enabledTools && payload.enabledTools.length > 0
@@ -408,7 +727,7 @@ export async function executeAppDryRun(
       payload.ragSnippets && payload.ragSnippets.length > 0
         ? `\n已检索知识库片段（${payload.ragSnippets.length} 条）：${payload.ragSnippets[0].slice(0, 120)}`
         : '';
-    output = `针对「${payload.userInput.slice(0, 60)}」的响应结果：\n\n1. 核心答复：已按当前配置（${payload.capabilityId || '文本编排能力'}）结合系统人设完成结构化解析与内容生成。${ragNote}\n2. 最终组装指令摘要：${(payload.promptPreview || payload.userInput).slice(0, 120)}${toolsNote}\n3. 本次调用耗时 ${latencyMs}ms，调用记录已归档至「任务管理 · ${targetBizLine}」。`;
+    output = `[Demo 本地推理引擎] 针对「${payload.userInput.slice(0, 60)}」的响应结果：\n\n1. 核心答复：已按当前配置（${payload.capabilityId || '文本编排能力'}）结合系统人设完成结构化解析与内容生成。${ragNote}\n2. 最终组装指令摘要：${(payload.promptPreview || payload.userInput).slice(0, 120)}${toolsNote}\n3. 本次本地调用耗时 ${latencyMs}ms，记录已归档至「任务管理 · ${targetBizLine}」。`;
   }
 
   const task: TaskRecord = {
@@ -429,3 +748,79 @@ export async function executeAppDryRun(
   };
   return { task, output, latencyMs };
 }
+
+export interface StorageTopologyReportClient {
+  schemaVersion: string;
+  autoMigrate: boolean;
+  lastPersistError?: string | null;
+  business: {
+    type: string;
+    mode: 'local' | 'external';
+    endpoint: string;
+    health: { ok: boolean; latencyMs: number; version?: string; error?: string };
+    tables: Record<string, number>;
+  };
+  logs: {
+    type: string;
+    sharedWithBusiness: boolean;
+    mode: 'local' | 'external';
+    endpoint: string;
+    health: { ok: boolean; latencyMs: number; version?: string; error?: string };
+    tables: Record<string, number>;
+  };
+  vector: {
+    type: string;
+    mode: 'local' | 'external';
+    endpoint: string;
+    collectionName: string;
+    dimension: number;
+    vectorCount: number;
+    health: { ok: boolean; latencyMs: number; detail?: string; error?: string };
+  };
+  cache: {
+    type: string;
+    mode: 'local' | 'external';
+    endpoint: string;
+    health: { ok: boolean; latencyMs: number; detail?: string; error?: string };
+  };
+}
+
+export async function fetchStorageTopology(mode: RuntimeMode): Promise<StorageTopologyReportClient | null> {
+  if (mode !== 'production') return null;
+  const res = await fetch('/api/system/storage', { headers: authHeaders() });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function testExternalStorage(
+  mode: RuntimeMode,
+  payload: {
+    domain: 'business' | 'logs' | 'vector' | 'cache';
+    type: string;
+    url: string;
+    apiKey?: string;
+    databaseName?: string;
+    collectionName?: string;
+    dimension?: number;
+    ssl?: boolean;
+  }
+): Promise<{ ok: boolean; latencyMs: number; detail?: string; error?: string }> {
+  if (mode !== 'production') {
+    return {
+      ok: false,
+      latencyMs: 0,
+      error: 'Demo 纯前端模式无法从浏览器直连内网数据库，请复制下方配置至生产服务器启动验证',
+    };
+  }
+  const res = await fetch('/api/system/storage/test', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, latencyMs: 0, error: json.error || `HTTP ${res.status}` };
+  }
+  return json;
+}
+

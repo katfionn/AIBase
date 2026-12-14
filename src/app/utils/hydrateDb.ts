@@ -191,19 +191,76 @@ export function hydratePlatformDatabase(
     }
   );
 
+  // 5. 算力节点与部署记录补全：为历史持久化快照补齐 Linux 服务器体检、每卡明细与部署流水线日志
+  const seedNodeMap = new Map(seed.computeNodes.map((n) => [n.id, n]));
+  const hydratedComputeNodes = (
+    Array.isArray(candidate.computeNodes) ? candidate.computeNodes : seed.computeNodes
+  ).map((node) => {
+    const seedNode = seedNodeMap.get(node.id);
+    if (seedNode && !node.envChecks) {
+      return {
+        ...seedNode,
+        ...node,
+        isDemoNode: node.isDemoNode ?? seedNode.isDemoNode,
+        sshUser: node.sshUser || seedNode.sshUser || 'root',
+        connectionMode: node.connectionMode || seedNode.connectionMode || 'ssh',
+        sshAuthType: node.sshAuthType || seedNode.sshAuthType || 'private_key',
+        sshCredentialMasked: node.sshCredentialMasked || seedNode.sshCredentialMasked,
+        hasSshCredential: node.hasSshCredential ?? seedNode.hasSshCredential,
+        osVersion: node.osVersion || seedNode.osVersion,
+        driverVersion: node.driverVersion || seedNode.driverVersion,
+        cudaVersion: node.cudaVersion || seedNode.cudaVersion,
+        dockerVersion: node.dockerVersion || seedNode.dockerVersion,
+        diskTotalGb: node.diskTotalGb ?? seedNode.diskTotalGb,
+        diskFreeGb: node.diskFreeGb ?? seedNode.diskFreeGb,
+        modelCacheDir: node.modelCacheDir || seedNode.modelCacheDir || '/data/models',
+        cachedModels: node.cachedModels || seedNode.cachedModels,
+        gpuCards: node.gpuCards || seedNode.gpuCards,
+        envChecks: node.envChecks || seedNode.envChecks,
+      };
+    }
+    return {
+      ...node,
+      sshUser: node.sshUser || 'root',
+      connectionMode: node.connectionMode || 'ssh',
+      modelCacheDir: node.modelCacheDir || '/data/models',
+    };
+  });
+
+  const seedDepMap = new Map(seed.deployments.map((d) => [d.id, d]));
+  const finalDeployments = hydratedDeployments.map((dep) => {
+    const seedDep = seedDepMap.get(dep.id);
+    if (seedDep && !dep.deployStages) {
+      return {
+        ...seedDep,
+        ...dep,
+        deployMode: dep.deployMode || seedDep.deployMode,
+        modelSource: dep.modelSource || seedDep.modelSource,
+        modelSourceRepo: dep.modelSourceRepo || seedDep.modelSourceRepo,
+        modelParamBillions: dep.modelParamBillions ?? seedDep.modelParamBillions,
+        estimatedVramGb: dep.estimatedVramGb ?? seedDep.estimatedVramGb,
+        estimatedDiskGb: dep.estimatedDiskGb ?? seedDep.estimatedDiskGb,
+        gpuIndices: dep.gpuIndices || seedDep.gpuIndices,
+        containerName: dep.containerName || seedDep.containerName,
+        generatedCommand: dep.generatedCommand || seedDep.generatedCommand,
+        deployStages: dep.deployStages || seedDep.deployStages,
+        runtimeLogs: dep.runtimeLogs || seedDep.runtimeLogs,
+      };
+    }
+    return dep;
+  });
+
   return {
     ...seed,
     ...candidate,
     models: baseModels,
     channels: baseChannels,
     tasks: hydratedTasks,
-    computeNodes: Array.isArray(candidate.computeNodes)
-      ? candidate.computeNodes
-      : seed.computeNodes,
+    computeNodes: hydratedComputeNodes,
     trainingJobs: Array.isArray(candidate.trainingJobs)
       ? candidate.trainingJobs
       : seed.trainingJobs,
-    deployments: hydratedDeployments,
+    deployments: finalDeployments,
     evaluations: Array.isArray(candidate.evaluations)
       ? candidate.evaluations
       : seed.evaluations,
