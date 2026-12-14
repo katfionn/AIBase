@@ -7,11 +7,13 @@ on:
     paths-ignore:
       - "demo/**"
       - "docs/**"
+      - "1panel_app/**"
   pull_request:
     branches: ["main", "master"]
     paths-ignore:
       - "demo/**"
       - "docs/**"
+      - "1panel_app/**"
   workflow_dispatch:
 
 permissions:

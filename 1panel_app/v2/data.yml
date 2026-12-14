@@ -1,0 +1,28 @@
+name: AIbase
+tags:
+  - AI
+title: 企业级 AI 能力统筹与运维平台
+description: 企业级 AI 能力统筹、开放网关与 GPU 模型运维平台
+additionalProperties:
+  key: aibase
+  name: AIbase
+  tags:
+    - AI
+  shortDescZh: 企业级 AI 能力统筹、开放网关与 GPU 模型运维平台
+  shortDescEn: Enterprise AI capability orchestration, API gateway, and GPU model ops platform
+  description:
+    zh: 企业级 AI 能力统筹与运维平台，支持多引擎数据库（SQLite/PostgreSQL/MySQL/MongoDB）、多向量库（本地/pgvector/Qdrant/Milvus）、业务线开放 API 网关与 Linux GPU 模型部署运维。
+    en: Enterprise AI capability orchestration platform supporting pluggable databases (SQLite/PostgreSQL/MySQL/MongoDB), vector stores (Local/pgvector/Qdrant/Milvus), open API gateway, and Linux GPU model ops.
+  type: website
+  crossVersionUpdate: true
+  limit: 0
+  recommend: 0
+  batchInstallSupport: true
+  memoryRequired: 512
+  gpuSupport: false
+  architectures:
+    - amd64
+    - arm64
+  website: https://github.com/your-org/aibase
+  github: https://github.com/your-org/aibase
+  document: https://github.com/your-org/aibase#readme

@@ -3,6 +3,7 @@ dist
 demo
 data
 docs
+1panel_app
 .playwright-cli
 .git
 .github

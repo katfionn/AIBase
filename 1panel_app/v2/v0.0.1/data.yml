@@ -1,0 +1,248 @@
+additionalProperties:
+  formFields:
+    - default: "ghcr.io/your-org/aibase:v0.0.1"
+      edit: true
+      envKey: AIBASE_IMAGE
+      labelEn: Container Image
+      labelZh: 容器镜像地址
+      label:
+        zh: 容器镜像地址
+        en: Container Image
+      required: true
+      type: text
+    - default: 3000
+      edit: true
+      envKey: PANEL_APP_PORT_HTTP
+      labelEn: Port
+      labelZh: 访问端口
+      label:
+        zh: 访问端口
+        en: Port
+      required: true
+      rule: paramPort
+      type: number
+    - default: ""
+      edit: true
+      envKey: AIBASE_MASTER_KEY
+      labelEn: Master Encryption Key
+      labelZh: 凭据主加密密钥（自动随机生成）
+      label:
+        zh: 凭据主加密密钥（自动随机生成）
+        en: Master Encryption Key
+      random: true
+      required: true
+      type: password
+    - default: "true"
+      edit: true
+      envKey: AIBASE_DB_AUTO_MIGRATE
+      labelEn: Auto Create Tables & Indexes
+      labelZh: 启动自动建表与迁移
+      label:
+        zh: 启动自动建表与迁移
+        en: Auto Create Tables & Indexes
+      required: true
+      type: select
+      values:
+        - label: 开启（推荐）
+          value: "true"
+        - label: 关闭（DBA 预建表）
+          value: "false"
+    - default: "sqlite"
+      edit: true
+      envKey: AIBASE_BIZ_DB_TYPE
+      labelEn: Business Database Engine
+      labelZh: 主业务数据库类型
+      label:
+        zh: 主业务数据库类型
+        en: Business Database Engine
+      required: true
+      type: select
+      values:
+        - label: SQLite（默认内置零依赖）
+          value: "sqlite"
+        - label: PostgreSQL
+          value: "postgres"
+        - label: MySQL 8 / MariaDB
+          value: "mysql"
+        - label: MongoDB 7
+          value: "mongodb"
+    - default: "local"
+      edit: true
+      envKey: AIBASE_BIZ_DB_MODE
+      labelEn: Business DB Deployment Mode
+      labelZh: 主业务库部署方式
+      label:
+        zh: 主业务库部署方式
+        en: Business DB Deployment Mode
+      required: true
+      type: select
+      values:
+        - label: 本地内置或 1Panel 同网容器
+          value: "local"
+        - label: 外部已有数据库 / 云 RDS
+          value: "external"
+    - default: ""
+      edit: true
+      envKey: AIBASE_BIZ_DB_URL
+      labelEn: Business DB Connection URL
+      labelZh: 主业务数据库连接串（SQLite 可留空）
+      label:
+        zh: 主业务数据库连接串（SQLite 可留空）
+        en: Business DB Connection URL
+      required: false
+      type: text
+    - default: "false"
+      edit: true
+      envKey: AIBASE_BIZ_DB_SSL
+      labelEn: Business DB SSL
+      labelZh: 主业务库启用 SSL
+      label:
+        zh: 主业务库启用 SSL
+        en: Business DB SSL
+      required: false
+      type: select
+      values:
+        - label: 关闭
+          value: "false"
+        - label: 开启
+          value: "true"
+    - default: "follow_biz"
+      edit: true
+      envKey: AIBASE_LOG_DB_TYPE
+      labelEn: Audit & Task Log DB Engine
+      labelZh: 审计与任务日志库类型
+      label:
+        zh: 审计与任务日志库类型
+        en: Audit & Task Log DB Engine
+      required: true
+      type: select
+      values:
+        - label: 跟随主业务库（推荐）
+          value: "follow_biz"
+        - label: 独立 SQLite
+          value: "sqlite"
+        - label: 独立 PostgreSQL
+          value: "postgres"
+        - label: 独立 MySQL 8
+          value: "mysql"
+        - label: 独立 MongoDB 7
+          value: "mongodb"
+    - default: ""
+      edit: true
+      envKey: AIBASE_LOG_DB_URL
+      labelEn: Independent Log DB URL
+      labelZh: 独立日志数据库连接串（跟随主库留空）
+      label:
+        zh: 独立日志数据库连接串（跟随主库留空）
+        en: Independent Log DB URL
+      required: false
+      type: text
+    - default: "local"
+      edit: true
+      envKey: AIBASE_VECTOR_DB_TYPE
+      labelEn: Vector Store Engine
+      labelZh: 知识库向量引擎
+      label:
+        zh: 知识库向量引擎
+        en: Vector Store Engine
+      required: true
+      type: select
+      values:
+        - label: 本地内置 SQLite 向量索引
+          value: "local"
+        - label: PostgreSQL pgvector
+          value: "pgvector"
+        - label: Qdrant
+          value: "qdrant"
+        - label: Milvus v2
+          value: "milvus"
+    - default: "local"
+      edit: true
+      envKey: AIBASE_VECTOR_DB_MODE
+      labelEn: Vector Store Mode
+      labelZh: 向量库部署方式
+      label:
+        zh: 向量库部署方式
+        en: Vector Store Mode
+      required: true
+      type: select
+      values:
+        - label: 本地内置或同网容器
+          value: "local"
+        - label: 外部云向量集群
+          value: "external"
+    - default: ""
+      edit: true
+      envKey: AIBASE_VECTOR_DB_URL
+      labelEn: Vector Store Endpoint URL
+      labelZh: 向量库连接地址（本地模式留空）
+      label:
+        zh: 向量库连接地址（本地模式留空）
+        en: Vector Store Endpoint URL
+      required: false
+      type: text
+    - default: ""
+      edit: true
+      envKey: AIBASE_VECTOR_DB_API_KEY
+      labelEn: Vector Store API Key
+      labelZh: 向量库鉴权密钥（可选）
+      label:
+        zh: 向量库鉴权密钥（可选）
+        en: Vector Store API Key
+      required: false
+      type: password
+    - default: "aibase_kb_chunks"
+      edit: true
+      envKey: AIBASE_VECTOR_COLLECTION
+      labelEn: Vector Collection Name
+      labelZh: 向量集合 / 表名
+      label:
+        zh: 向量集合 / 表名
+        en: Vector Collection Name
+      required: false
+      type: text
+    - default: 256
+      edit: true
+      envKey: AIBASE_VECTOR_DIM
+      labelEn: Vector Dimension
+      labelZh: 向量维度
+      label:
+        zh: 向量维度
+        en: Vector Dimension
+      required: false
+      type: number
+    - default: "local"
+      edit: true
+      envKey: AIBASE_CACHE_TYPE
+      labelEn: Session & Cache Engine
+      labelZh: 会话与限流缓存
+      label:
+        zh: 会话与限流缓存
+        en: Session & Cache Engine
+      required: true
+      type: select
+      values:
+        - label: 本地加密会话（单机默认）
+          value: "local"
+        - label: Redis（多副本推荐）
+          value: "redis"
+    - default: ""
+      edit: true
+      envKey: AIBASE_REDIS_URL
+      labelEn: Redis Connection URL
+      labelZh: Redis 连接串（本地缓存留空）
+      label:
+        zh: Redis 连接串（本地缓存留空）
+        en: Redis Connection URL
+      required: false
+      type: text
+    - default: ""
+      edit: true
+      envKey: ADMIN_BOOTSTRAP_PASSCODE
+      labelEn: Optional Bootstrap Passcode
+      labelZh: 首次部署引导口令（留空则网页初始化管理员）
+      label:
+        zh: 首次部署引导口令（留空则网页初始化管理员）
+        en: Optional Bootstrap Passcode
+      required: false
+      type: password

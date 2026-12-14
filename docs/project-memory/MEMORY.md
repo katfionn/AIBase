@@ -37,6 +37,7 @@
 3. **双部署形态强拆分铁律（最高优先级架构约束，后续所有改动必须双模式同步生效）**：
    - **生产形态（Full-Stack Production）**：根目录 `server.ts` + `src/server/` + `src/app/` → 构建产物 `dist/` + 生产容器 `Dockerfile` → **唯一进入 `.github/workflows/` CI/CD 的发布目标**。要求 100% 真实功能链路、零模拟兜底、零演示假数据、服务端 AES-256-GCM 凭据加密、所有管理 API 强制会话鉴权与首次管理员认领流程；持久化按 4 个服务域可插拔（主业务库支持 SQLite/PostgreSQL/MySQL/MongoDB，日志库支持跟随主库或独立拆库，向量库支持本地/pgvector/Qdrant/Milvus，缓存支持本地/Redis），默认随本地部署且支持直连外部库，支持自动幂等建表与 `deploy/sql/*.sql` 手工建表。
    - **独立静态 Demo 形态（Standalone `/demo/` + AI Studio 默认预览）**：由同一套 `src/app/` 共享 UI 代码通过 `vite.demo.config.ts` 驱动（AI Studio `npm run dev` 直接预览纯 Demo；`npm run build:demo` 产出根目录 `/demo/`），**绝不参与生产 GitHub Actions Workflow 与 Docker 镜像**，且**零依赖生产后端**。除模型部署/节点管理/模型训练外，其余业务功能与生产形态 100% 保持一致；预置丰富演示数据，数据同时支持**浏览器 IndexedDB** 与 **本地目录持久化（File System Access API）**；开放 API (`/v1/*`) 通过浏览器内本地虚拟网关引擎运行。
+   - **1Panel 应用商店部署包（`/1panel_app/`）**：根目录 `1panel_app/v1/` 与 `1panel_app/v2/` 分别遵循 1Panel v1/v2 应用商店规范，不参与 GitHub Actions 与 Docker 构建；每次发版更新须在 `v1/v*.*.*` 与 `v2/v*.*.*` 下同步创建新版本目录（当前首版 `v0.0.1`）。
 4. **本地技能调用纪律**：严格按照仓库 `/AGENTS.md` 路由调用 `superpowers`（`writing-plans` / `systematic-debugging` / `verification-before-completion`）、`pm-skills`（`test-scenarios` / `pre-mortem`）、`taste-skill`（`gate.md`）以及系统内置 `ultra-mode` / `computer-use` / `frontend-design` / `securecoder-persona`。
 
 ---

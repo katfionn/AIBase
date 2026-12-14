@@ -136,8 +136,14 @@ python3 -m http.server 8080 --directory demo
 
 ---
 
-## 六、GitHub Actions 自动化发布
+## 六、1Panel 应用商店部署（支持 1Panel v1 & v2）
 
-仓库 `.github/workflows/build-and-release.yml` 仅针对**生产形态**触发（自动忽略 `demo/**` 与 `docs/**` 变更）：
+仓库根目录 `1panel_app/` 已按 1Panel 官方应用商店规范分别提供 `v1/` 与 `v2/` 两套本地应用包（当前版本 `v0.0.1`，不参与 GitHub Actions 与 Docker 打包）。详细安装与版本升级命令见 `1panel_app/README.md`。
+
+---
+
+## 七、GitHub Actions 自动化发布
+
+仓库 `.github/workflows/build-and-release.yml` 仅针对**生产形态**触发（自动忽略 `demo/**`、`docs/**` 与 `1panel_app/**` 变更）：
 1. 自动运行 TypeScript 类型检查 (`npm run lint`)、核心引擎与多库存储单元测试 (`npm test`) 以及生产前端打包 (`npm run build`)；
-2. 基于根目录 `Dockerfile` 构建多阶段精简 Node 22 Alpine 镜像（严格排除 `/demo/` 与测试模拟数据）并推送至 GitHub Container Registry (`ghcr.io/<owner>/<repo>`)。
+2. 基于根目录 `Dockerfile` 构建多阶段精简 Node 22 Alpine 镜像（严格排除 `/demo/`、`1panel_app/` 与测试模拟数据）并推送至 GitHub Container Registry (`ghcr.io/<owner>/<repo>`)。
