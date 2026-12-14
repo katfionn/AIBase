@@ -1,11 +1,11 @@
 # Dependencies
-node_modules/
+/node_modules/
 
-# Production build outputs (built cleanly in CI / Docker; static demo/ stays tracked intentionally)
-dist/
+# Production build outputs (built cleanly in CI / Docker; static /demo/ stays tracked intentionally)
+/dist/
 
-# Local runtime data, SQLite databases, encryption keys, and encrypted sessions
-data/
+# Local runtime data at repo root ONLY (do NOT ignore src/app/data/!)
+/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -17,10 +17,11 @@ data/
 !.env.example
 !deploy/.env.production.example
 
-# Test, browser automation, and IDE/platform caches
-.playwright-cli/
-.aistudio/
-coverage/
+# Temporary dev/test artifacts (all scratch files stay under /tmp/ for easy cleanup)
+/tmp/
+/.playwright-cli/
+/.aistudio/
+/coverage/
 *.log
 npm-debug.log*
 .DS_Store
