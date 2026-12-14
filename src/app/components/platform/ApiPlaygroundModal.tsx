@@ -140,6 +140,44 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
     setSending(true);
     const started = performance.now();
     try {
+      if (isDemo) {
+        const bridge = (
+          window as unknown as {
+            aibaseLocalApi?: {
+              request: (
+                path: string,
+                opts?: { method?: string; token?: string; body?: Record<string, unknown> | null }
+              ) => { status: number; ok: boolean; body: unknown };
+            };
+          }
+        ).aibaseLocalApi;
+        if (!bridge) {
+          throw new Error('Demo 本地开放 API 引擎尚未就绪，请刷新重试');
+        }
+        const parsedReqBody = current.method === 'POST' && requestBody.trim() ? JSON.parse(requestBody) : null;
+        const localRes = bridge.request(current.path, {
+          method: current.method,
+          token: customToken.trim(),
+          body: parsedReqBody,
+        });
+        const latencyMs = Math.max(1, Math.round(performance.now() - started));
+        const bodyObj = localRes.body as { task_id?: string; x_aibase?: { task_id?: string } } | null;
+        const taskId = bodyObj?.task_id || bodyObj?.x_aibase?.task_id;
+        setResponseState({
+          status: localRes.status,
+          ok: localRes.ok,
+          latencyMs,
+          body: JSON.stringify(localRes.body, null, 2),
+          taskId,
+        });
+        if (localRes.ok) {
+          toast.success(`请求成功 (HTTP ${localRes.status} · ${latencyMs}ms)`);
+        } else {
+          toast.error(`网关返回 HTTP ${localRes.status}`);
+        }
+        return;
+      }
+
       const res = await fetch(current.path, {
         method: current.method,
         headers: {
@@ -166,10 +204,8 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
         body: formatted,
         taskId,
       });
-      if (!isDemo) {
-        // 生产模式：拉取服务端最新任务与风控审计日志
-        await refreshFromServer();
-      }
+      // 生产模式：拉取服务端最新任务与风控审计日志
+      await refreshFromServer();
       if (res.ok) {
         toast.success(`请求成功 (HTTP ${res.status} · ${latencyMs}ms)`);
       } else {

@@ -894,7 +894,9 @@ export function registerDemoBrowserApiBridge(
   };
 
   const originalFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const originalFetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+
+  const patchedFetch: typeof window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
     let pathname = rawUrl;
     try {
@@ -933,8 +935,37 @@ export function registerDemoBrowserApiBridge(
     return originalFetch(input, init);
   };
 
+  let fetchPatched = false;
+  try {
+    if (!originalFetchDesc || originalFetchDesc.writable || typeof originalFetchDesc.set === 'function') {
+      window.fetch = patchedFetch;
+      fetchPatched = true;
+    } else if (originalFetchDesc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: patchedFetch,
+        writable: true,
+        configurable: true,
+        enumerable: originalFetchDesc.enumerable ?? true,
+      });
+      fetchPatched = true;
+    }
+  } catch {
+    // 宿主沙箱锁定 window.fetch 为只读 getter 时静默跳过，window.aibaseLocalApi 与内置实测台仍正常工作
+    fetchPatched = false;
+  }
+
   return () => {
-    window.fetch = originalFetch;
+    if (fetchPatched) {
+      try {
+        if (originalFetchDesc) {
+          Object.defineProperty(window, 'fetch', originalFetchDesc);
+        } else {
+          window.fetch = originalFetch;
+        }
+      } catch {
+        // ignore cleanup error in sandboxed hosts
+      }
+    }
     delete (window as unknown as { aibaseLocalApi?: unknown }).aibaseLocalApi;
   };
 }
