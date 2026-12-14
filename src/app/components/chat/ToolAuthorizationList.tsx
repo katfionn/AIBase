@@ -10,7 +10,7 @@ import {
   Folder,
   Settings,
 } from 'lucide-react';
-import { Checkbox } from '../ui/Checkbox';
+import { Checkbox } from '../ui/checkbox.tsx';
 
 interface Tool {
   name: string;

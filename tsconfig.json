@@ -26,5 +26,15 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "server.ts"],
+  "exclude": [
+    "src/app/pages",
+    "src/app/components/canvas",
+    "src/app/components/chat",
+    "src/app/components/workflow",
+    "src/app/components/workspace",
+    "src/app/components/layout",
+    "src/app/components/ui",
+    "src/app/components/figma"
+  ]
 }

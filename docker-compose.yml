@@ -1,0 +1,35 @@
+services:
+  aibase:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aibase-platform:latest
+    container_name: aibase-platform
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATA_DIR=/app/data
+      # 生产环境建议取消注释并通过密钥管理工具注入初始管理员认领口令
+      # - ADMIN_BOOTSTRAP_PASSCODE=change-me-before-prod
+    volumes:
+      - aibase_data:/app/data
+
+  # 可选：若需要前端通过 OpenResty 托管静态页并反代 /api，可启用此服务（docker compose --profile openresty up -d）
+  openresty:
+    image: openresty/openresty:alpine
+    container_name: aibase-openresty
+    profiles: ["openresty"]
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./dist:/usr/local/openresty/nginx/html/aibase:ro
+      - ./deploy/openresty/aibase.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - aibase
+
+volumes:
+  aibase_data:

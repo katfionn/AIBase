@@ -1,0 +1,1731 @@
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import type {
+  PlatformDatabase,
+  UserAccount,
+  NotificationChannel,
+  ModelConfig,
+  ModelProviderChannel,
+  AICapability,
+  PromptPreset,
+  SimpleApp,
+  WorkflowApp,
+  PipelineApp,
+  ChatApp,
+  BusinessLine,
+  TaskRecord,
+  GuardrailRule,
+  GuardrailAuditLog,
+  ComputeNode,
+  ModelTrainingJob,
+  ModelDeployment,
+  ModelEvaluationJob,
+  KnowledgeBase,
+  KnowledgeChunk,
+  KnowledgeDoc,
+  Dataset,
+  DatasetSample,
+  AlertRule,
+  AlertDispatchLog,
+} from '../types/platform';
+import { splitDocumentIntoChunks } from '../utils/ragChunker';
+import { createSeedDatabase } from '../data/seedDatabase';
+import {
+  RuntimeMode,
+  detectRuntimeMode,
+  fetchDatabase,
+  persistDatabase,
+  resetDatabase,
+  setAuthToken,
+} from '../services/dataAdapter';
+import { exportDatabaseToFile, parseImportedDatabase } from '../services/localDb';
+import { formatDateTime } from '../utils/formatDate';
+import { getAppEndpoints, type AppType } from '../types/platform';
+
+interface PlatformContextValue {
+  db: PlatformDatabase;
+  loading: boolean;
+  runtimeMode: RuntimeMode;
+  currentUser: UserAccount | null;
+  setCurrentUser: (user: UserAccount | null) => void;
+  logout: () => void;
+  updateDb: (updater: (prev: PlatformDatabase) => PlatformDatabase) => void;
+  // 便捷实体操作（保持跨模块数据闭环）
+  inviteUser: (email: string, name: string, department: string, role: UserAccount['role']) => void;
+  toggleUserStatus: (userId: string) => void;
+  deleteUser: (userId: string) => void;
+  upsertNotification: (channel: Omit<NotificationChannel, 'id' | 'createdAt'> & { id?: number }) => NotificationChannel;
+  deleteNotification: (id: number) => void;
+  upsertModel: (model: ModelConfig) => void;
+  toggleModelEnabled: (modelId: string) => void;
+  deleteModel: (modelId: string) => void;
+  upsertChannel: (channel: Omit<ModelProviderChannel, 'id'> & { id?: number }) => void;
+  deleteChannel: (id: number) => void;
+  adjustChannelPriority: (id: number, delta: number) => void;
+  upsertCapability: (cap: Omit<AICapability, 'createTime' | 'updateTime'> & { createTime?: string }) => void;
+  deleteCapability: (id: string) => void;
+  upsertPreset: (preset: Omit<PromptPreset, 'id' | 'createTime'> & { id?: string }) => void;
+  deletePreset: (id: string) => void;
+  upsertSimpleApp: (app: SimpleApp) => void;
+  deleteSimpleApp: (id: string) => void;
+  upsertWorkflowApp: (app: WorkflowApp) => void;
+  deleteWorkflowApp: (id: string) => void;
+  upsertPipelineApp: (app: PipelineApp) => void;
+  deletePipelineApp: (id: string) => void;
+  upsertChatApp: (app: ChatApp) => void;
+  deleteChatApp: (id: string) => void;
+  upsertBusinessLine: (biz: BusinessLine) => void;
+  deleteBusinessLine: (id: string) => void;
+  setAppAuthorizedBizLines: (appId: string, appType: AppType, bizLineIds: string[]) => void;
+  appendTask: (task: TaskRecord) => void;
+  retryFailedTask: (taskId: string) => TaskRecord | null;
+  upsertGuardrailRule: (rule: Omit<GuardrailRule, 'id' | 'updateTime' | 'hitCount'> & { id?: string; hitCount?: number }) => void;
+  toggleGuardrailRule: (id: string) => void;
+  deleteGuardrailRule: (id: string) => void;
+  recordGuardrailHits: (ruleIds: string[]) => void;
+  appendGuardrailAuditLog: (log: Omit<GuardrailAuditLog, 'id' | 'timestamp'>) => void;
+  upsertComputeNode: (node: Omit<ComputeNode, 'id' | 'lastHeartbeatAt'> & { id?: string; lastHeartbeatAt?: string }) => void;
+  deleteComputeNode: (id: string) => void;
+  createTrainingJob: (job: Omit<ModelTrainingJob, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  updateTrainingJobStatus: (id: string, status: ModelTrainingJob['status'], extra?: Partial<ModelTrainingJob>) => void;
+  registerTrainedModel: (jobId: string) => void;
+  deleteTrainingJob: (id: string) => void;
+  upsertDeployment: (dep: Omit<ModelDeployment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }) => void;
+  updateDeploymentStatus: (id: string, status: ModelDeployment['status']) => void;
+  mountDeploymentToChannel: (depId: string) => void;
+  deleteDeployment: (id: string) => void;
+  createEvaluationJob: (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>) => void;
+  deleteEvaluationJob: (id: string) => void;
+  refreshFromServer: () => Promise<void>;
+  upsertKnowledgeBase: (kb: Omit<KnowledgeBase, 'id' | 'updatedAt' | 'docs'> & { id?: string; docs?: KnowledgeDoc[] }) => void;
+  deleteKnowledgeBase: (id: string) => void;
+  addKnowledgeDoc: (kbId: string, doc: Omit<KnowledgeDoc, 'id' | 'updatedAt' | 'chunkCount'>) => void;
+  updateKnowledgeDoc: (kbId: string, docId: string, patch: Partial<KnowledgeDoc>) => void;
+  deleteKnowledgeDoc: (kbId: string, docId: string) => void;
+  upsertKnowledgeChunk: (kbId: string, docId: string, chunk: Partial<KnowledgeChunk> & { content: string; id?: string }) => void;
+  toggleKnowledgeChunk: (kbId: string, docId: string, chunkId: string) => void;
+  deleteKnowledgeChunk: (kbId: string, docId: string, chunkId: string) => void;
+  toggleChatAppKnowledgeBase: (chatAppId: string, kbId: string) => void;
+  upsertDataset: (ds: Omit<Dataset, 'id' | 'updatedAt' | 'samples'> & { id?: string; samples?: DatasetSample[] }) => void;
+  deleteDataset: (id: string) => void;
+  addDatasetSample: (datasetId: string, sample: Omit<DatasetSample, 'id' | 'createdAt'>) => void;
+  updateDatasetSample: (datasetId: string, sampleId: string, patch: Partial<DatasetSample>) => void;
+  batchUpdateDatasetSamples: (datasetId: string, sampleIds: string[], patch: Partial<DatasetSample>) => void;
+  batchDeleteDatasetSamples: (datasetId: string, sampleIds: string[]) => void;
+  batchImportDatasetSamples: (datasetId: string, samples: Omit<DatasetSample, 'id' | 'createdAt'>[], markTaskIds?: string[]) => void;
+  deleteDatasetSample: (datasetId: string, sampleId: string) => void;
+  publishDatasetVersion: (datasetId: string, note: string) => void;
+  flowTaskToDataset: (taskId: string, datasetId: string, override?: { output?: string; rejectedOutput?: string; quality?: DatasetSample['quality'] }) => void;
+  upsertAlertRule: (rule: Omit<AlertRule, 'id' | 'createdAt'> & { id?: string }) => void;
+  toggleAlertRule: (id: string) => void;
+  deleteAlertRule: (id: string) => void;
+  dispatchTaskAlert: (task: TaskRecord, manualChannelId?: number) => AlertDispatchLog[];
+  exportSnapshot: () => void;
+  importSnapshot: (rawJson: string) => Promise<void>;
+  resetAllData: () => Promise<void>;
+}
+
+const PlatformContext = createContext<PlatformContextValue | null>(null);
+
+const nowStr = () => formatDateTime();
+
+export function PlatformProvider({ children }: { children: React.ReactNode }) {
+  const [db, setDb] = useState<PlatformDatabase>(() => createSeedDatabase());
+  const [loading, setLoading] = useState(true);
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('standalone');
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const mode = await detectRuntimeMode();
+      const loaded = await fetchDatabase(mode);
+      if (!active) return;
+      setRuntimeMode(mode);
+      setDb(loaded);
+      // 预览默认进入已激活管理员，用户可随时点击右上角“切换账号/退出登录”体验完整邀请注册+首次设密流程
+      const defaultAdmin = loaded.users.find((u) => u.role === 'admin' && u.status === 'active') || loaded.users[0] || null;
+      setCurrentUser(defaultAdmin);
+      setLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateDb = useCallback(
+    (updater: (prev: PlatformDatabase) => PlatformDatabase) => {
+      setDb((prev) => {
+        const next = { ...updater(prev), updatedAt: nowStr() };
+        void persistDatabase(runtimeMode, next);
+        return next;
+      });
+    },
+    [runtimeMode]
+  );
+
+  const logout = useCallback(() => {
+    setAuthToken(null);
+    setCurrentUser(null);
+  }, []);
+
+  const inviteUser = useCallback(
+    (email: string, name: string, department: string, role: UserAccount['role']) => {
+      const cleanEmail = email.replace(/\s+/g, '').toLowerCase();
+      updateDb((prev) => ({
+        ...prev,
+        users: [
+          {
+            id: `u_${Date.now().toString().slice(-6)}`,
+            email: cleanEmail,
+            name: name.trim(),
+            department: department.trim() || '未分配部门',
+            role,
+            status: 'invited',
+            hasPassword: false,
+            createdAt: nowStr(),
+          },
+          ...prev.users,
+        ],
+      }));
+    },
+    [updateDb]
+  );
+
+  const toggleUserStatus = useCallback(
+    (userId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => {
+          if (u.id !== userId) return u;
+          if (u.status === 'disabled') return { ...u, status: u.hasPassword ? 'active' : 'invited' };
+          return { ...u, status: 'disabled' };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteUser = useCallback(
+    (userId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        users: prev.users.filter((u) => u.id !== userId || u.role === 'admin'),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertNotification = useCallback(
+    (channel: Omit<NotificationChannel, 'id' | 'createdAt'> & { id?: number }): NotificationChannel => {
+      let saved!: NotificationChannel;
+      updateDb((prev) => {
+        if (channel.id) {
+          const existing = prev.notifications.find((n) => n.id === channel.id);
+          saved = {
+            ...channel,
+            id: channel.id,
+            createdAt: existing?.createdAt || nowStr(),
+          };
+          return {
+            ...prev,
+            notifications: prev.notifications.map((n) => (n.id === channel.id ? saved : n)),
+          };
+        }
+        const nextId = prev.notifications.reduce((max, n) => Math.max(max, n.id), 1000) + 1;
+        saved = {
+          ...channel,
+          id: nextId,
+          createdAt: nowStr(),
+          config:
+            channel.type === 'wecom'
+              ? {
+                  ...channel.config,
+                  callbackUrl: channel.config.callbackUrl || `https://api.aibase.internal/v1/webhook/wecom/${nextId}`,
+                }
+              : channel.config,
+        };
+        return {
+          ...prev,
+          notifications: [saved, ...prev.notifications],
+        };
+      });
+      return saved;
+    },
+    [updateDb]
+  );
+
+  const deleteNotification = useCallback(
+    (id: number) => {
+      updateDb((prev) => ({
+        ...prev,
+        notifications: prev.notifications.filter((n) => n.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertModel = useCallback(
+    (model: ModelConfig) => {
+      updateDb((prev) => {
+        const exists = prev.models.some((m) => m.id === model.id);
+        return {
+          ...prev,
+          models: exists ? prev.models.map((m) => (m.id === model.id ? model : m)) : [model, ...prev.models],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const toggleModelEnabled = useCallback(
+    (modelId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        models: prev.models.map((m) => (m.id === modelId ? { ...m, enabled: !m.enabled } : m)),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteModel = useCallback(
+    (modelId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        models: prev.models.filter((m) => m.id !== modelId),
+        channels: prev.channels.map((ch) => ({
+          ...ch,
+          models: ch.models.filter((m) => m !== modelId),
+        })),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertChannel = useCallback(
+    (channel: Omit<ModelProviderChannel, 'id'> & { id?: number }) => {
+      updateDb((prev) => {
+        if (channel.id) {
+          return {
+            ...prev,
+            channels: prev.channels.map((c) => (c.id === channel.id ? ({ ...channel, id: channel.id } as ModelProviderChannel) : c)),
+          };
+        }
+        const nextId = prev.channels.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+        return {
+          ...prev,
+          channels: [{ ...channel, id: nextId } as ModelProviderChannel, ...prev.channels],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteChannel = useCallback(
+    (id: number) => {
+      updateDb((prev) => ({
+        ...prev,
+        channels: prev.channels.filter((c) => c.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const adjustChannelPriority = useCallback(
+    (id: number, delta: number) => {
+      updateDb((prev) => ({
+        ...prev,
+        channels: prev.channels.map((c) => (c.id === id ? { ...c, priority: Math.max(1, Math.min(99, c.priority + delta)) } : c)),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertCapability = useCallback(
+    (cap: Omit<AICapability, 'createTime' | 'updateTime'> & { createTime?: string }) => {
+      updateDb((prev) => {
+        const exists = prev.capabilities.some((c) => c.id === cap.id);
+        const ts = nowStr();
+        const item: AICapability = {
+          ...cap,
+          createTime: cap.createTime || ts,
+          updateTime: ts,
+        };
+        return {
+          ...prev,
+          capabilities: exists ? prev.capabilities.map((c) => (c.id === cap.id ? item : c)) : [item, ...prev.capabilities],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteCapability = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        capabilities: prev.capabilities.filter((c) => c.id !== id),
+        // 级联一致性：下架并清空引用了已删除能力的简单应用/对话型应用，避免失效悬空引用
+        simpleApps: prev.simpleApps.map((a) =>
+          a.capability === id || a.config?.capabilityId === id
+            ? {
+                ...a,
+                capability: '尚未配置',
+                status: 'unpublished',
+                config: a.config ? { ...a.config, capabilityId: '' } : null,
+              }
+            : a
+        ),
+        chatApps: prev.chatApps.map((a) =>
+          a.capabilityId === id ? { ...a, capabilityId: '', status: 'unpublished' } : a
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertPreset = useCallback(
+    (preset: Omit<PromptPreset, 'id' | 'createTime'> & { id?: string }) => {
+      updateDb((prev) => {
+        if (preset.id) {
+          return {
+            ...prev,
+            presets: prev.presets.map((p) => (p.id === preset.id ? { ...p, ...preset } : p)),
+          };
+        }
+        const newPreset: PromptPreset = {
+          ...preset,
+          id: `preset_${Date.now().toString().slice(-6)}`,
+          createTime: nowStr(),
+        };
+        return { ...prev, presets: [newPreset, ...prev.presets] };
+      });
+    },
+    [updateDb]
+  );
+
+  const deletePreset = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        presets: prev.presets.filter((p) => p.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertSimpleApp = useCallback(
+    (app: SimpleApp) => {
+      updateDb((prev) => {
+        const exists = prev.simpleApps.some((a) => a.id === app.id);
+        const stamped = { ...app, updateTime: nowStr() };
+        return {
+          ...prev,
+          simpleApps: exists ? prev.simpleApps.map((a) => (a.id === app.id ? stamped : a)) : [stamped, ...prev.simpleApps],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteSimpleApp = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        simpleApps: prev.simpleApps.filter((a) => a.id !== id),
+        businessLines: prev.businessLines.map((b) => {
+          const nextConfigs = { ...b.apiConfigs };
+          delete nextConfigs[id];
+          return { ...b, appIds: b.appIds.filter((aid) => aid !== id), apiConfigs: nextConfigs };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertWorkflowApp = useCallback(
+    (app: WorkflowApp) => {
+      updateDb((prev) => {
+        const exists = prev.workflowApps.some((a) => a.id === app.id);
+        const stamped = { ...app, updateTime: nowStr() };
+        return {
+          ...prev,
+          workflowApps: exists ? prev.workflowApps.map((a) => (a.id === app.id ? stamped : a)) : [stamped, ...prev.workflowApps],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteWorkflowApp = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        workflowApps: prev.workflowApps.filter((a) => a.id !== id),
+        businessLines: prev.businessLines.map((b) => {
+          const nextConfigs = { ...b.apiConfigs };
+          delete nextConfigs[id];
+          return { ...b, appIds: b.appIds.filter((aid) => aid !== id), apiConfigs: nextConfigs };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertPipelineApp = useCallback(
+    (app: PipelineApp) => {
+      updateDb((prev) => {
+        const exists = prev.pipelineApps.some((a) => a.id === app.id);
+        const stamped = { ...app, updateTime: nowStr() };
+        return {
+          ...prev,
+          pipelineApps: exists ? prev.pipelineApps.map((a) => (a.id === app.id ? stamped : a)) : [stamped, ...prev.pipelineApps],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deletePipelineApp = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        pipelineApps: prev.pipelineApps.filter((a) => a.id !== id),
+        businessLines: prev.businessLines.map((b) => {
+          const nextConfigs = { ...b.apiConfigs };
+          delete nextConfigs[id];
+          return { ...b, appIds: b.appIds.filter((aid) => aid !== id), apiConfigs: nextConfigs };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertChatApp = useCallback(
+    (app: ChatApp) => {
+      updateDb((prev) => {
+        const exists = prev.chatApps.some((a) => a.id === app.id);
+        const stamped = { ...app, updateTime: nowStr() };
+        return {
+          ...prev,
+          chatApps: exists ? prev.chatApps.map((a) => (a.id === app.id ? stamped : a)) : [stamped, ...prev.chatApps],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteChatApp = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        chatApps: prev.chatApps.filter((a) => a.id !== id),
+        businessLines: prev.businessLines.map((b) => {
+          const nextConfigs = { ...b.apiConfigs };
+          delete nextConfigs[id];
+          return { ...b, appIds: b.appIds.filter((aid) => aid !== id), apiConfigs: nextConfigs };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertBusinessLine = useCallback(
+    (biz: BusinessLine) => {
+      updateDb((prev) => {
+        const exists = prev.businessLines.some((b) => b.id === biz.id);
+        const nextBizLines = exists
+          ? prev.businessLines.map((b) => (b.id === biz.id ? biz : b))
+          : [biz, ...prev.businessLines];
+        // 反向同步各应用上的 authorizedBizLines，保持双向单一事实一致
+        const syncAppAuth = <T extends { id: string; authorizedBizLines: string[] }>(list: T[]) =>
+          list.map((app) => ({
+            ...app,
+            authorizedBizLines: nextBizLines.filter((b) => b.appIds.includes(app.id)).map((b) => b.id),
+          }));
+        return {
+          ...prev,
+          businessLines: nextBizLines,
+          workflowApps: syncAppAuth(prev.workflowApps),
+          pipelineApps: syncAppAuth(prev.pipelineApps),
+          chatApps: syncAppAuth(prev.chatApps),
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteBusinessLine = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        businessLines: prev.businessLines.filter((b) => b.id !== id),
+        workflowApps: prev.workflowApps.map((a) => ({
+          ...a,
+          authorizedBizLines: a.authorizedBizLines.filter((bid) => bid !== id),
+        })),
+        pipelineApps: prev.pipelineApps.map((a) => ({
+          ...a,
+          authorizedBizLines: a.authorizedBizLines.filter((bid) => bid !== id),
+        })),
+        chatApps: prev.chatApps.map((a) => ({
+          ...a,
+          authorizedBizLines: a.authorizedBizLines.filter((bid) => bid !== id),
+        })),
+      }));
+    },
+    [updateDb]
+  );
+
+  const setAppAuthorizedBizLines = useCallback(
+    (appId: string, appType: AppType, bizLineIds: string[]) => {
+      const targetSet = new Set(bizLineIds);
+      const defaultEndpoints = getAppEndpoints({ id: appId, type: appType }).map(
+        (ep) => `${ep.method} ${ep.path}`
+      );
+      updateDb((prev) => ({
+        ...prev,
+        businessLines: prev.businessLines.map((b) => {
+          const shouldHave = targetSet.has(b.id);
+          const alreadyHas = b.appIds.includes(appId);
+          if (shouldHave === alreadyHas) return b;
+          const nextApiConfigs = { ...b.apiConfigs };
+          if (shouldHave) {
+            if (b.enableApi && !nextApiConfigs[appId]) {
+              nextApiConfigs[appId] = defaultEndpoints;
+            }
+            return { ...b, appIds: [...b.appIds, appId], apiConfigs: nextApiConfigs };
+          }
+          delete nextApiConfigs[appId];
+          return { ...b, appIds: b.appIds.filter((id) => id !== appId), apiConfigs: nextApiConfigs };
+        }),
+        workflowApps:
+          appType === 'workflow'
+            ? prev.workflowApps.map((a) => (a.id === appId ? { ...a, authorizedBizLines: [...bizLineIds] } : a))
+            : prev.workflowApps,
+        pipelineApps:
+          appType === 'pipeline'
+            ? prev.pipelineApps.map((a) => (a.id === appId ? { ...a, authorizedBizLines: [...bizLineIds] } : a))
+            : prev.pipelineApps,
+        chatApps:
+          appType === 'chat'
+            ? prev.chatApps.map((a) => (a.id === appId ? { ...a, authorizedBizLines: [...bizLineIds] } : a))
+            : prev.chatApps,
+      }));
+    },
+    [updateDb]
+  );
+
+  const appendTask = useCallback(
+    (task: TaskRecord) => {
+      updateDb((prev) => ({
+        ...prev,
+        tasks: [task, ...prev.tasks],
+      }));
+    },
+    [updateDb]
+  );
+
+  const retryFailedTask = useCallback(
+    (taskId: string): TaskRecord | null => {
+      const origin = db.tasks.find((t) => t.id === taskId);
+      if (!origin) return null;
+      const newTask: TaskRecord = {
+        id: `TSK-${Date.now().toString().slice(-8)}`,
+        createTime: nowStr(),
+        appType: origin.appType,
+        appId: origin.appId,
+        appName: origin.appName,
+        businessLine: '平台调试', // PRD 强规范：后台重试强制归类“平台调试”
+        status: 'processing',
+        errorCode: null,
+        inputSummary: origin.inputSummary,
+        retriedFromTaskId: origin.id,
+      };
+      updateDb((prev) => ({
+        ...prev,
+        tasks: [newTask, ...prev.tasks],
+      }));
+      // 模拟后台执行完成，自动闭环流转至已完成
+      setTimeout(() => {
+        updateDb((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === newTask.id
+              ? {
+                  ...t,
+                  status: 'completed',
+                  durationMs: 1420 + Math.floor(Math.random() * 900),
+                  outputSummary: `后台重试成功（原任务 ${origin.id}），已产出有效结果`,
+                }
+              : t
+          ),
+        }));
+      }, 2200);
+      return newTask;
+    },
+    [db.tasks, updateDb]
+  );
+
+  const upsertGuardrailRule = useCallback(
+    (rule: Omit<GuardrailRule, 'id' | 'updateTime' | 'hitCount'> & { id?: string; hitCount?: number }) => {
+      updateDb((prev) => {
+        const ts = nowStr();
+        if (rule.id) {
+          return {
+            ...prev,
+            guardrailRules: prev.guardrailRules.map((r) =>
+              r.id === rule.id ? { ...r, ...rule, id: rule.id, updateTime: ts } : r
+            ),
+          };
+        }
+        const created: GuardrailRule = {
+          ...rule,
+          id: `gr_${Date.now().toString().slice(-6)}`,
+          hitCount: rule.hitCount ?? 0,
+          updateTime: ts,
+        };
+        return { ...prev, guardrailRules: [created, ...prev.guardrailRules] };
+      });
+    },
+    [updateDb]
+  );
+
+  const toggleGuardrailRule = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        guardrailRules: prev.guardrailRules.map((r) =>
+          r.id === id ? { ...r, enabled: !r.enabled, updateTime: nowStr() } : r
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteGuardrailRule = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        guardrailRules: prev.guardrailRules.filter((r) => r.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const recordGuardrailHits = useCallback(
+    (ruleIds: string[]) => {
+      if (ruleIds.length === 0) return;
+      const set = new Set(ruleIds);
+      updateDb((prev) => ({
+        ...prev,
+        guardrailRules: prev.guardrailRules.map((r) =>
+          set.has(r.id) ? { ...r, hitCount: r.hitCount + 1 } : r
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const appendGuardrailAuditLog = useCallback(
+    (log: Omit<GuardrailAuditLog, 'id' | 'timestamp'>) => {
+      const entry: GuardrailAuditLog = {
+        ...log,
+        id: `gal_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 4)}`,
+        timestamp: nowStr(),
+      };
+      updateDb((prev) => ({
+        ...prev,
+        guardrailLogs: [entry, ...(prev.guardrailLogs || [])].slice(0, 300),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertComputeNode = useCallback(
+    (node: Omit<ComputeNode, 'id' | 'lastHeartbeatAt'> & { id?: string; lastHeartbeatAt?: string }) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        if (node.id) {
+          return {
+            ...prev,
+            computeNodes: (prev.computeNodes || []).map((n) =>
+              n.id === node.id ? { ...n, ...node, id: node.id, lastHeartbeatAt: node.lastHeartbeatAt || ts } : n
+            ),
+          };
+        }
+        const created: ComputeNode = {
+          ...node,
+          id: `node_${Date.now().toString().slice(-6)}`,
+          lastHeartbeatAt: ts,
+        };
+        return { ...prev, computeNodes: [created, ...(prev.computeNodes || [])] };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteComputeNode = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        computeNodes: (prev.computeNodes || []).filter((n) => n.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const createTrainingJob = useCallback(
+    (job: Omit<ModelTrainingJob, 'id' | 'createdAt' | 'updatedAt'>) => {
+      const ts = nowStr();
+      const created: ModelTrainingJob = {
+        ...job,
+        id: `trn_${Date.now().toString().slice(-8)}`,
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      updateDb((prev) => ({
+        ...prev,
+        trainingJobs: [created, ...(prev.trainingJobs || [])],
+      }));
+    },
+    [updateDb]
+  );
+
+  const updateTrainingJobStatus = useCallback(
+    (id: string, status: ModelTrainingJob['status'], extra?: Partial<ModelTrainingJob>) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        trainingJobs: (prev.trainingJobs || []).map((j) =>
+          j.id === id ? { ...j, ...extra, status, updatedAt: ts } : j
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const registerTrainedModel = useCallback(
+    (jobId: string) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        const job = (prev.trainingJobs || []).find((j) => j.id === jobId);
+        if (!job) return prev;
+        const modelId = job.outputModelId.trim();
+        const exists = prev.models.some((m) => m.id === modelId);
+        const newModel: ModelConfig = {
+          id: modelId,
+          provider: '自建集群',
+          alias: `${job.name} (${job.method.toUpperCase()})`,
+          type: '语言模型',
+          maxContext: job.hyperparams.maxSeqLen || 8192,
+          maxResponseTokens: 4096,
+          maxTemperature: 1.5,
+          supportsTools: true,
+          supportsVision: false,
+          supportsJsonMode: true,
+          costRule: '0.15 积分 / 1K Tokens',
+          defaultSystemPrompt: '',
+          enabled: true,
+          tags: [job.method.toUpperCase(), '自建训练'],
+        };
+        return {
+          ...prev,
+          models: exists ? prev.models : [newModel, ...prev.models],
+          trainingJobs: (prev.trainingJobs || []).map((j) =>
+            j.id === jobId ? { ...j, registeredModelId: modelId, updatedAt: ts } : j
+          ),
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteTrainingJob = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        trainingJobs: (prev.trainingJobs || []).filter((j) => j.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertDeployment = useCallback(
+    (dep: Omit<ModelDeployment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        if (dep.id) {
+          return {
+            ...prev,
+            deployments: (prev.deployments || []).map((d) =>
+              d.id === dep.id ? { ...d, ...dep, id: dep.id, updatedAt: ts } : d
+            ),
+          };
+        }
+        const created: ModelDeployment = {
+          ...dep,
+          id: `dep_${Date.now().toString().slice(-6)}`,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        return { ...prev, deployments: [created, ...(prev.deployments || [])] };
+      });
+    },
+    [updateDb]
+  );
+
+  const updateDeploymentStatus = useCallback(
+    (id: string, status: ModelDeployment['status']) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        deployments: (prev.deployments || []).map((d) =>
+          d.id === id
+            ? {
+                ...d,
+                status,
+                qps: status === 'running' ? Math.max(d.qps, 12.4) : 0,
+                activeRequests: status === 'running' ? d.activeRequests : 0,
+                updatedAt: ts,
+              }
+            : d
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const mountDeploymentToChannel = useCallback(
+    (depId: string) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        const dep = (prev.deployments || []).find((d) => d.id === depId);
+        if (!dep) return prev;
+        if (dep.mountedChannelId && prev.channels.some((c) => c.id === dep.mountedChannelId)) {
+          return prev;
+        }
+        const nextChannelId = prev.channels.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+        const newChannel: ModelProviderChannel = {
+          id: nextChannelId,
+          name: `自建部署 · ${dep.name}`,
+          provider: '自建集群',
+          status: 'enabled',
+          priority: 9,
+          models: [dep.gatewayModelAlias || dep.modelId],
+          proxyUrl: dep.internalEndpoint,
+          apiKeyMasked: 'vllm-••••••••local',
+          hasApiKey: true,
+          latencyMs: dep.avgTtftMs || 65,
+          lastCheckedAt: ts,
+        };
+        const modelExists = prev.models.some((m) => m.id === (dep.gatewayModelAlias || dep.modelId));
+        const nextModels = modelExists
+          ? prev.models
+          : [
+              {
+                id: dep.gatewayModelAlias || dep.modelId,
+                provider: '自建集群',
+                alias: dep.name,
+                type: '语言模型' as const,
+                maxContext: dep.maxModelLen,
+                maxResponseTokens: 4096,
+                maxTemperature: 1.5,
+                supportsTools: true,
+                supportsVision: false,
+                supportsJsonMode: true,
+                costRule: '0.15 积分 / 1K Tokens',
+                defaultSystemPrompt: '',
+                enabled: true,
+                tags: [dep.engine, dep.quantization, dep.topology === 'multi_node' ? '多机并行' : '单机部署'],
+              },
+              ...prev.models,
+            ];
+        return {
+          ...prev,
+          models: nextModels,
+          channels: [newChannel, ...prev.channels],
+          deployments: (prev.deployments || []).map((d) =>
+            d.id === depId ? { ...d, mountedChannelId: nextChannelId, updatedAt: ts } : d
+          ),
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteDeployment = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        deployments: (prev.deployments || []).filter((d) => d.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const createEvaluationJob = useCallback(
+    (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>) => {
+      const created: ModelEvaluationJob = {
+        ...ev,
+        id: `eval_${Date.now().toString().slice(-6)}`,
+        createdAt: nowStr(),
+      };
+      updateDb((prev) => ({
+        ...prev,
+        evaluations: [created, ...(prev.evaluations || [])],
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteEvaluationJob = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        evaluations: (prev.evaluations || []).filter((e) => e.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const refreshFromServer = useCallback(async () => {
+    const loaded = await fetchDatabase(runtimeMode);
+    setDb(loaded);
+  }, [runtimeMode]);
+
+  const upsertKnowledgeBase = useCallback(
+    (kb: Omit<KnowledgeBase, 'id' | 'updatedAt' | 'docs'> & { id?: string; docs?: KnowledgeDoc[] }) => {
+      updateDb((prev) => {
+        const ts = nowStr();
+        if (kb.id) {
+          return {
+            ...prev,
+            knowledgeBases: prev.knowledgeBases.map((item) =>
+              item.id === kb.id ? { ...item, ...kb, id: kb.id, updatedAt: ts } : item
+            ),
+          };
+        }
+        const created: KnowledgeBase = {
+          ...kb,
+          id: `kb_${Date.now().toString().slice(-6)}`,
+          docs: kb.docs || [],
+          updatedAt: ts,
+        };
+        return { ...prev, knowledgeBases: [created, ...prev.knowledgeBases] };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteKnowledgeBase = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.filter((k) => k.id !== id),
+        chatApps: prev.chatApps.map((c) => ({
+          ...c,
+          knowledgeBaseIds: (c.knowledgeBaseIds || []).filter((kid) => kid !== id),
+        })),
+      }));
+    },
+    [updateDb]
+  );
+
+  const addKnowledgeDoc = useCallback(
+    (kbId: string, doc: Omit<KnowledgeDoc, 'id' | 'updatedAt' | 'chunkCount'>) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        const targetKb = prev.knowledgeBases.find((k) => k.id === kbId);
+        const chunks =
+          doc.chunks && doc.chunks.length > 0
+            ? doc.chunks
+            : splitDocumentIntoChunks(doc.content, {
+                delimiter: doc.delimiter || targetKb?.delimiter || '\\n\\n',
+                chunkSize: doc.chunkSize || targetKb?.chunkSize || 500,
+                chunkOverlap: doc.chunkOverlap ?? targetKb?.chunkOverlap ?? 50,
+              });
+        const newDoc: KnowledgeDoc = {
+          ...doc,
+          id: `doc_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 5)}`,
+          sourceType: doc.sourceType || 'text',
+          enabled: doc.enabled ?? true,
+          indexStatus: doc.indexStatus || 'indexed',
+          charCount: doc.charCount ?? doc.content.length,
+          chunks,
+          chunkCount: chunks.length,
+          hitCount: doc.hitCount ?? 0,
+          updatedAt: ts,
+        };
+        return {
+          ...prev,
+          knowledgeBases: prev.knowledgeBases.map((kb) =>
+            kb.id === kbId ? { ...kb, docs: [newDoc, ...kb.docs], updatedAt: ts } : kb
+          ),
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const updateKnowledgeDoc = useCallback(
+    (kbId: string, docId: string, patch: Partial<KnowledgeDoc>) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.map((kb) => {
+          if (kb.id !== kbId) return kb;
+          return {
+            ...kb,
+            updatedAt: ts,
+            docs: kb.docs.map((d) => {
+              if (d.id !== docId) return d;
+              const nextChunks = patch.chunks ?? d.chunks;
+              return {
+                ...d,
+                ...patch,
+                chunks: nextChunks,
+                chunkCount: nextChunks ? nextChunks.length : d.chunkCount,
+                updatedAt: ts,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteKnowledgeDoc = useCallback(
+    (kbId: string, docId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.map((kb) =>
+          kb.id === kbId ? { ...kb, docs: kb.docs.filter((d) => d.id !== docId), updatedAt: nowStr() } : kb
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertKnowledgeChunk = useCallback(
+    (kbId: string, docId: string, chunk: Partial<KnowledgeChunk> & { content: string; id?: string }) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.map((kb) => {
+          if (kb.id !== kbId) return kb;
+          return {
+            ...kb,
+            updatedAt: ts,
+            docs: kb.docs.map((d) => {
+              if (d.id !== docId) return d;
+              const current = d.chunks || [];
+              let next: KnowledgeChunk[];
+              if (chunk.id) {
+                next = current.map((c) =>
+                  c.id === chunk.id
+                    ? {
+                        ...c,
+                        ...chunk,
+                        id: c.id,
+                        charCount: chunk.content.length,
+                      }
+                    : c
+                );
+              } else {
+                const created: KnowledgeChunk = {
+                  id: `chk_${Date.now().toString().slice(-6)}`,
+                  index: current.length + 1,
+                  content: chunk.content,
+                  charCount: chunk.content.length,
+                  enabled: chunk.enabled ?? true,
+                  keywords: chunk.keywords || [],
+                  hitCount: 0,
+                };
+                next = [...current, created];
+              }
+              return {
+                ...d,
+                chunks: next.map((c, i) => ({ ...c, index: i + 1 })),
+                chunkCount: next.length,
+                charCount: next.reduce((sum, c) => sum + c.charCount, 0),
+                updatedAt: ts,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const toggleKnowledgeChunk = useCallback(
+    (kbId: string, docId: string, chunkId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.map((kb) => {
+          if (kb.id !== kbId) return kb;
+          return {
+            ...kb,
+            docs: kb.docs.map((d) => {
+              if (d.id !== docId) return d;
+              return {
+                ...d,
+                chunks: (d.chunks || []).map((c) => (c.id === chunkId ? { ...c, enabled: !c.enabled } : c)),
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteKnowledgeChunk = useCallback(
+    (kbId: string, docId: string, chunkId: string) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        knowledgeBases: prev.knowledgeBases.map((kb) => {
+          if (kb.id !== kbId) return kb;
+          return {
+            ...kb,
+            updatedAt: ts,
+            docs: kb.docs.map((d) => {
+              if (d.id !== docId) return d;
+              const next = (d.chunks || [])
+                .filter((c) => c.id !== chunkId)
+                .map((c, i) => ({ ...c, index: i + 1 }));
+              return {
+                ...d,
+                chunks: next,
+                chunkCount: next.length,
+                charCount: next.reduce((sum, c) => sum + c.charCount, 0),
+                updatedAt: ts,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const toggleChatAppKnowledgeBase = useCallback(
+    (chatAppId: string, kbId: string) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        chatApps: prev.chatApps.map((app) => {
+          if (app.id !== chatAppId) return app;
+          const existing = app.knowledgeBaseIds || [];
+          const has = existing.includes(kbId);
+          return {
+            ...app,
+            knowledgeBaseIds: has ? existing.filter((id) => id !== kbId) : [...existing, kbId],
+            updateTime: ts,
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const upsertDataset = useCallback(
+    (ds: Omit<Dataset, 'id' | 'updatedAt' | 'samples'> & { id?: string; samples?: DatasetSample[] }) => {
+      updateDb((prev) => {
+        const ts = nowStr();
+        if (ds.id) {
+          return {
+            ...prev,
+            datasets: prev.datasets.map((item) =>
+              item.id === ds.id ? { ...item, ...ds, id: ds.id, updatedAt: ts } : item
+            ),
+          };
+        }
+        const created: Dataset = {
+          ...ds,
+          id: `ds_${Date.now().toString().slice(-6)}`,
+          samples: ds.samples || [],
+          versions: ds.versions || [],
+          updatedAt: ts,
+        };
+        return { ...prev, datasets: [created, ...prev.datasets] };
+      });
+    },
+    [updateDb]
+  );
+
+  const deleteDataset = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.filter((d) => d.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const addDatasetSample = useCallback(
+    (datasetId: string, sample: Omit<DatasetSample, 'id' | 'createdAt'>) => {
+      const ts = nowStr();
+      const created: DatasetSample = {
+        ...sample,
+        sourceType: sample.sourceType || 'manual',
+        id: `smp_${Date.now().toString().slice(-6)}`,
+        createdAt: ts,
+      };
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId ? { ...ds, samples: [created, ...ds.samples], updatedAt: ts } : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const updateDatasetSample = useCallback(
+    (datasetId: string, sampleId: string, patch: Partial<DatasetSample>) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId
+            ? {
+                ...ds,
+                updatedAt: ts,
+                samples: ds.samples.map((s) =>
+                  s.id === sampleId ? { ...s, ...patch, reviewedAt: ts } : s
+                ),
+              }
+            : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const batchUpdateDatasetSamples = useCallback(
+    (datasetId: string, sampleIds: string[], patch: Partial<DatasetSample>) => {
+      const ts = nowStr();
+      const idSet = new Set(sampleIds);
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId
+            ? {
+                ...ds,
+                updatedAt: ts,
+                samples: ds.samples.map((s) =>
+                  idSet.has(s.id) ? { ...s, ...patch, reviewedAt: ts } : s
+                ),
+              }
+            : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const batchDeleteDatasetSamples = useCallback(
+    (datasetId: string, sampleIds: string[]) => {
+      const ts = nowStr();
+      const idSet = new Set(sampleIds);
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId
+            ? {
+                ...ds,
+                updatedAt: ts,
+                samples: ds.samples.filter((s) => !idSet.has(s.id)),
+              }
+            : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const batchImportDatasetSamples = useCallback(
+    (datasetId: string, samples: Omit<DatasetSample, 'id' | 'createdAt'>[], markTaskIds?: string[]) => {
+      const ts = nowStr();
+      const createdList: DatasetSample[] = samples.map((s, i) => ({
+        ...s,
+        id: `smp_${Date.now().toString().slice(-6)}_${i}`,
+        createdAt: ts,
+      }));
+      const taskSet = new Set(markTaskIds || []);
+      updateDb((prev) => ({
+        ...prev,
+        tasks:
+          taskSet.size > 0
+            ? prev.tasks.map((t) => (taskSet.has(t.id) ? { ...t, exportedDatasetId: datasetId } : t))
+            : prev.tasks,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId
+            ? { ...ds, samples: [...createdList, ...ds.samples], updatedAt: ts }
+            : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteDatasetSample = useCallback(
+    (datasetId: string, sampleId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) =>
+          ds.id === datasetId
+            ? { ...ds, samples: ds.samples.filter((s) => s.id !== sampleId), updatedAt: nowStr() }
+            : ds
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const publishDatasetVersion = useCallback(
+    (datasetId: string, note: string) => {
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((ds) => {
+          if (ds.id !== datasetId) return ds;
+          const prevVersions = ds.versions || [];
+          const nextNum = prevVersions.length + 1;
+          const verifiedCount = ds.samples.filter((s) => s.quality === 'gold' || s.quality === 'verified').length;
+          const ver = {
+            id: `ver_${Date.now().toString().slice(-6)}`,
+            version: `v1.${nextNum - 1}`,
+            sampleCount: ds.samples.length,
+            verifiedCount,
+            note: note.trim() || `快照发布（共 ${ds.samples.length} 条样本）`,
+            createdAt: ts,
+          };
+          return {
+            ...ds,
+            versions: [ver, ...prevVersions],
+            updatedAt: ts,
+          };
+        }),
+      }));
+    },
+    [updateDb]
+  );
+
+  const flowTaskToDataset = useCallback(
+    (
+      taskId: string,
+      datasetId: string,
+      override?: { output?: string; rejectedOutput?: string; quality?: DatasetSample['quality'] }
+    ) => {
+      const ts = nowStr();
+      updateDb((prev) => {
+        const task = prev.tasks.find((t) => t.id === taskId);
+        if (!task) return prev;
+        const sample: DatasetSample = {
+          id: `smp_${Date.now().toString().slice(-6)}`,
+          sourceTaskId: task.id,
+          appName: task.appName,
+          businessLine: task.businessLine,
+          input: task.inputSummary || '',
+          output: override?.output?.trim() || task.outputSummary || '',
+          rejectedOutput: override?.rejectedOutput?.trim() || undefined,
+          quality: override?.quality || 'verified',
+          createdAt: ts,
+        };
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, exportedDatasetId: datasetId } : t)),
+          datasets: prev.datasets.map((ds) =>
+            ds.id === datasetId ? { ...ds, samples: [sample, ...ds.samples], updatedAt: ts } : ds
+          ),
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const upsertAlertRule = useCallback(
+    (rule: Omit<AlertRule, 'id' | 'createdAt'> & { id?: string }) => {
+      updateDb((prev) => {
+        if (rule.id) {
+          return {
+            ...prev,
+            alertRules: prev.alertRules.map((r) => (r.id === rule.id ? { ...r, ...rule, id: rule.id } : r)),
+          };
+        }
+        const created: AlertRule = {
+          ...rule,
+          id: `ar_${Date.now().toString().slice(-6)}`,
+          createdAt: nowStr(),
+        };
+        return { ...prev, alertRules: [created, ...prev.alertRules] };
+      });
+    },
+    [updateDb]
+  );
+
+  const toggleAlertRule = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        alertRules: prev.alertRules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)),
+      }));
+    },
+    [updateDb]
+  );
+
+  const deleteAlertRule = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        alertRules: prev.alertRules.filter((r) => r.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const dispatchTaskAlert = useCallback(
+    (task: TaskRecord, manualChannelId?: number): AlertDispatchLog[] => {
+      const code = task.errorCode || 'ERR_UNKNOWN';
+      const ts = nowStr();
+      const targetChannelIds = manualChannelId
+        ? [manualChannelId]
+        : Array.from(
+            new Set(
+              db.alertRules
+                .filter((r) => r.enabled && (r.errorCodes.length === 0 || r.errorCodes.includes(code)))
+                .map((r) => r.channelId)
+            )
+          );
+
+      const logs: AlertDispatchLog[] = [];
+      for (const chId of targetChannelIds) {
+        const ch = db.notifications.find((n) => n.id === chId);
+        if (!ch) continue;
+        const throttled = ch.usedPerMin >= ch.limitPerMin;
+        logs.push({
+          id: `al_${Date.now().toString().slice(-6)}_${ch.id}`,
+          taskId: task.id,
+          appName: task.appName,
+          businessLine: task.businessLine,
+          errorCode: code,
+          channelId: ch.id,
+          channelName: ch.name,
+          channelType: ch.type,
+          status: throttled ? 'throttled' : 'sent',
+          sentAt: ts,
+          summary: task.errorMessage || `任务 ${task.id} 触发 ${code}`,
+        });
+      }
+
+      if (logs.length > 0) {
+        const sentIds = new Set(logs.filter((l) => l.status === 'sent').map((l) => l.channelId));
+        updateDb((prev) => ({
+          ...prev,
+          notifications: prev.notifications.map((n) =>
+            sentIds.has(n.id) ? { ...n, usedPerMin: Math.min(n.limitPerMin, n.usedPerMin + 1) } : n
+          ),
+          tasks: prev.tasks.map((t) => (t.id === task.id ? { ...t, alertSent: true } : t)),
+          alertLogs: [...logs, ...prev.alertLogs],
+        }));
+      }
+      return logs;
+    },
+    [db.alertRules, db.notifications, updateDb]
+  );
+
+  const exportSnapshot = useCallback(() => {
+    exportDatabaseToFile(db);
+  }, [db]);
+
+  const importSnapshot = useCallback(
+    async (rawJson: string) => {
+      const parsed = parseImportedDatabase(rawJson);
+      setDb(parsed);
+      await persistDatabase(runtimeMode, parsed);
+    },
+    [runtimeMode]
+  );
+
+  const resetAllData = useCallback(async () => {
+    const fresh = await resetDatabase(runtimeMode);
+    setDb(fresh);
+  }, [runtimeMode]);
+
+  const value = useMemo<PlatformContextValue>(
+    () => ({
+      db,
+      loading,
+      runtimeMode,
+      currentUser,
+      setCurrentUser,
+      logout,
+      updateDb,
+      inviteUser,
+      toggleUserStatus,
+      deleteUser,
+      upsertNotification,
+      deleteNotification,
+      upsertModel,
+      toggleModelEnabled,
+      deleteModel,
+      upsertChannel,
+      deleteChannel,
+      adjustChannelPriority,
+      upsertCapability,
+      deleteCapability,
+      upsertPreset,
+      deletePreset,
+      upsertSimpleApp,
+      deleteSimpleApp,
+      upsertWorkflowApp,
+      deleteWorkflowApp,
+      upsertPipelineApp,
+      deletePipelineApp,
+      upsertChatApp,
+      deleteChatApp,
+      upsertBusinessLine,
+      deleteBusinessLine,
+      setAppAuthorizedBizLines,
+      appendTask,
+      retryFailedTask,
+      upsertGuardrailRule,
+      toggleGuardrailRule,
+      deleteGuardrailRule,
+      recordGuardrailHits,
+      appendGuardrailAuditLog,
+      upsertComputeNode,
+      deleteComputeNode,
+      createTrainingJob,
+      updateTrainingJobStatus,
+      registerTrainedModel,
+      deleteTrainingJob,
+      upsertDeployment,
+      updateDeploymentStatus,
+      mountDeploymentToChannel,
+      deleteDeployment,
+      createEvaluationJob,
+      deleteEvaluationJob,
+      refreshFromServer,
+      upsertKnowledgeBase,
+      deleteKnowledgeBase,
+      addKnowledgeDoc,
+      updateKnowledgeDoc,
+      deleteKnowledgeDoc,
+      upsertKnowledgeChunk,
+      toggleKnowledgeChunk,
+      deleteKnowledgeChunk,
+      toggleChatAppKnowledgeBase,
+      upsertDataset,
+      deleteDataset,
+      addDatasetSample,
+      updateDatasetSample,
+      batchUpdateDatasetSamples,
+      batchDeleteDatasetSamples,
+      batchImportDatasetSamples,
+      deleteDatasetSample,
+      publishDatasetVersion,
+      flowTaskToDataset,
+      upsertAlertRule,
+      toggleAlertRule,
+      deleteAlertRule,
+      dispatchTaskAlert,
+      exportSnapshot,
+      importSnapshot,
+      resetAllData,
+    }),
+    [
+      db,
+      loading,
+      runtimeMode,
+      currentUser,
+      logout,
+      updateDb,
+      inviteUser,
+      toggleUserStatus,
+      deleteUser,
+      upsertNotification,
+      deleteNotification,
+      upsertModel,
+      toggleModelEnabled,
+      deleteModel,
+      upsertChannel,
+      deleteChannel,
+      adjustChannelPriority,
+      upsertCapability,
+      deleteCapability,
+      upsertPreset,
+      deletePreset,
+      upsertSimpleApp,
+      deleteSimpleApp,
+      upsertWorkflowApp,
+      deleteWorkflowApp,
+      upsertPipelineApp,
+      deletePipelineApp,
+      upsertChatApp,
+      deleteChatApp,
+      upsertBusinessLine,
+      deleteBusinessLine,
+      setAppAuthorizedBizLines,
+      appendTask,
+      retryFailedTask,
+      upsertGuardrailRule,
+      toggleGuardrailRule,
+      deleteGuardrailRule,
+      recordGuardrailHits,
+      appendGuardrailAuditLog,
+      upsertComputeNode,
+      deleteComputeNode,
+      createTrainingJob,
+      updateTrainingJobStatus,
+      registerTrainedModel,
+      deleteTrainingJob,
+      upsertDeployment,
+      updateDeploymentStatus,
+      mountDeploymentToChannel,
+      deleteDeployment,
+      createEvaluationJob,
+      deleteEvaluationJob,
+      refreshFromServer,
+      upsertKnowledgeBase,
+      deleteKnowledgeBase,
+      addKnowledgeDoc,
+      updateKnowledgeDoc,
+      deleteKnowledgeDoc,
+      upsertKnowledgeChunk,
+      toggleKnowledgeChunk,
+      deleteKnowledgeChunk,
+      toggleChatAppKnowledgeBase,
+      upsertDataset,
+      deleteDataset,
+      addDatasetSample,
+      updateDatasetSample,
+      batchUpdateDatasetSamples,
+      batchDeleteDatasetSamples,
+      batchImportDatasetSamples,
+      deleteDatasetSample,
+      publishDatasetVersion,
+      flowTaskToDataset,
+      upsertAlertRule,
+      toggleAlertRule,
+      deleteAlertRule,
+      dispatchTaskAlert,
+      exportSnapshot,
+      importSnapshot,
+      resetAllData,
+    ]
+  );
+
+  return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
+}
+
+export function usePlatform() {
+  const ctx = useContext(PlatformContext);
+  if (!ctx) throw new Error('usePlatform must be used within PlatformProvider');
+  return ctx;
+}
