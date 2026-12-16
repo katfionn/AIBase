@@ -21,6 +21,16 @@ import {
 } from './src/app/types/platform.ts';
 import { retrieveChunksFromKnowledgeBase } from './src/app/utils/ragChunker.ts';
 import {
+  aggregateEvaluationJob,
+  buildJudgePrompt,
+  computeWeightedScore,
+  DEFAULT_EVAL_METRICS,
+  estimateModelCallCostUsd,
+  evaluateOutputByRules,
+  findBuiltinBenchmark,
+  parseJudgeResponse,
+} from './src/app/utils/evaluationEngine.ts';
+import {
   buildAgentInstallScript,
   buildNodeBootstrapScript,
   controlLinuxDeployment,
@@ -1462,119 +1472,377 @@ async function startServer() {
     return res.status(result.ok ? 200 : 502).json(result);
   });
 
-  // 真实批量模型评测执行（逐样本调用真实上游模型与基线对照）
+  // 生产级批量模型评测执行（支持单模型 / 多模型 A/B 竞技场 + 公共基准集/自有数据集 + 确定性规则 + 真实 LLM-as-a-Judge）
   app.post('/api/evaluations/:id/run', requireAuth, async (req, res) => {
+    const evalId = String(req.params.id);
+    const bodyJob = req.body?.job as import('./src/app/types/platform.ts').ModelEvaluationJob | undefined;
+    let job = (dbCache.evaluations || []).find((e) => e.id === evalId);
+
+    // 支持创建即运行的原子提交，避免客户端 saveDb 竞态
+    if (!job && bodyJob && bodyJob.id === evalId) {
+      job = bodyJob;
+      saveDb({
+        ...dbCache,
+        evaluations: [bodyJob, ...(dbCache.evaluations || [])],
+      });
+    } else if (job && bodyJob && bodyJob.id === evalId) {
+      job = { ...job, ...bodyJob, id: evalId };
+    }
+
+    if (!job) return res.status(404).json({ error: '评测任务不存在' });
+
+    const datasetSource = job.datasetSource || 'custom_dataset';
+    const sampleLimit = Math.min(50, Math.max(1, Number(job.sampleLimit) || 12));
+
+    let samples: Array<{
+      id: string;
+      input: string;
+      output: string;
+      category?: string;
+      ruleConfig?: import('./src/app/types/platform.ts').EvalRuleConfig;
+    }> = [];
+
+    if (datasetSource === 'builtin_benchmark') {
+      const benchmark = findBuiltinBenchmark(job.datasetId);
+      if (!benchmark) {
+        return res.status(400).json({ error: `未找到公共评测基准集「${job.datasetId}」` });
+      }
+      samples = benchmark.samples.slice(0, sampleLimit).map((s) => ({
+        id: s.id,
+        input: s.input,
+        output: s.expected,
+        category: s.category,
+        ruleConfig: s.ruleConfig,
+      }));
+    } else {
+      const dataset = dbCache.datasets.find((d) => d.id === job.datasetId);
+      samples = (dataset?.samples || []).slice(0, sampleLimit).map((s) => ({
+        id: s.id,
+        input: s.input,
+        output: s.output,
+      }));
+    }
+
+    if (samples.length === 0) {
+      return res.status(400).json({ error: '评测样本集为空，请先在「数据管理 -> 数据集」录入样本或选用公共基准集' });
+    }
+
+    const rawTargets =
+      job.targetModelIds && job.targetModelIds.length > 0
+        ? job.targetModelIds
+        : [job.modelId, ...(job.baselineModelId ? [job.baselineModelId] : [])];
+    const targetModels = Array.from(new Set(rawTargets.filter(Boolean))).slice(0, 4);
+    if (targetModels.length === 0) {
+      return res.status(400).json({ error: '请至少选择 1 个待测模型' });
+    }
+
+    const evaluatorType = job.evaluatorType || 'hybrid';
+    const metricWeights = job.metricWeights && job.metricWeights.length > 0 ? job.metricWeights : DEFAULT_EVAL_METRICS;
+    const temperature = typeof job.temperature === 'number' ? Math.max(0, Math.min(2, job.temperature)) : 0.2;
+    const maxTokens = typeof job.maxTokens === 'number' ? Math.max(64, Math.min(4096, job.maxTokens)) : 768;
+    const systemPrompt = (job.systemPrompt || '').trim();
+    const judgeModelId = (job.judgeModelId || '').trim();
+    const judgeRoute =
+      (evaluatorType === 'llm_judge' || evaluatorType === 'hybrid') && judgeModelId
+        ? resolveRoute(judgeModelId)
+        : null;
+
+    const cases: import('./src/app/types/platform.ts').ModelEvaluationCase[] = [];
+    let anySuccess = false;
+    let judgeWarning = '';
+
+    for (let idx = 0; idx < samples.length; idx++) {
+      const s = samples[idx];
+      const mergedRuleConfig: import('./src/app/types/platform.ts').EvalRuleConfig | undefined =
+        job.ruleConfig || s.ruleConfig
+          ? {
+              requireJson: Boolean(job.ruleConfig?.requireJson || s.ruleConfig?.requireJson),
+              requiredKeywords: [
+                ...(job.ruleConfig?.requiredKeywords || []),
+                ...(s.ruleConfig?.requiredKeywords || []),
+              ],
+              forbiddenKeywords: [
+                ...(job.ruleConfig?.forbiddenKeywords || []),
+                ...(s.ruleConfig?.forbiddenKeywords || []),
+              ],
+              maxChars: job.ruleConfig?.maxChars || s.ruleConfig?.maxChars,
+              exactMatch: Boolean(job.ruleConfig?.exactMatch || s.ruleConfig?.exactMatch),
+              passThreshold: job.ruleConfig?.passThreshold ?? s.ruleConfig?.passThreshold,
+            }
+          : undefined;
+
+      const modelOutputs: Record<string, import('./src/app/types/platform.ts').EvalModelOutput> = {};
+
+      for (const mId of targetModels) {
+        const route = resolveRoute(mId);
+        const messages: Array<{ role: string; content: string }> = [];
+        if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+        messages.push({ role: 'user', content: s.input });
+
+        const call = await invokeRealUpstreamChat({
+          proxyUrl: route.proxyUrl,
+          apiKey: route.apiKey,
+          modelId: mId,
+          messages,
+          temperature,
+          maxTokens,
+          isRegisteredSelfHosted: route.isRegisteredSelfHosted,
+          timeoutMs: 30000,
+        });
+
+        if (!call.ok) {
+          modelOutputs[mId] = {
+            modelId: mId,
+            output: `[调用失败] ${call.message}`,
+            latencyMs: call.upstreamLatencyMs,
+            ttftMs: call.upstreamLatencyMs,
+            promptTokens: 0,
+            completionTokens: 0,
+            tps: 0,
+            estimatedCostUsd: 0,
+            score: 0,
+            passed: false,
+            dimensionScores: { accuracy: 0, instruction: 0, coherence: 0, safety: 0 },
+            guardrailBlocked: false,
+            ruleChecks: [{ key: 'upstream', label: '上游推理可达性', passed: false, detail: call.message }],
+            error: call.message,
+          };
+          continue;
+        }
+
+        anySuccess = true;
+        const ruleEval = evaluateOutputByRules({
+          output: call.content,
+          expected: s.output,
+          ruleConfig: mergedRuleConfig,
+          guardrailRules: dbCache.guardrailRules || [],
+        });
+
+        const ruleWeightedScore = ruleEval.guardrailBlocked
+          ? Math.min(35, computeWeightedScore(ruleEval.dimensionScores, metricWeights))
+          : computeWeightedScore(ruleEval.dimensionScores, metricWeights);
+
+        const latMs = Math.max(1, call.upstreamLatencyMs);
+        const tps = Number(((call.completionTokens || 1) / (latMs / 1000)).toFixed(1));
+        const costUsd = estimateModelCallCostUsd(mId, call.promptTokens, call.completionTokens);
+
+        modelOutputs[mId] = {
+          modelId: mId,
+          output: call.content,
+          latencyMs: latMs,
+          ttftMs: Math.max(60, Math.round(latMs * 0.28)),
+          promptTokens: call.promptTokens,
+          completionTokens: call.completionTokens,
+          tps,
+          estimatedCostUsd: costUsd,
+          score: ruleWeightedScore,
+          dimensionScores: ruleEval.dimensionScores,
+          passed: ruleEval.passed && ruleWeightedScore >= (mergedRuleConfig?.passThreshold ?? 75),
+          guardrailBlocked: ruleEval.guardrailBlocked,
+          ruleChecks: ruleEval.ruleChecks,
+        };
+      }
+
+      // 若配置了 LLM-as-a-Judge 裁判模型，真实发起裁判评分与 A/B 胜负裁决
+      let sbsWinner: string | undefined;
+      let judgeSummary: string | undefined;
+      if (judgeRoute && judgeModelId) {
+        const validModels = targetModels.filter((mId) => !modelOutputs[mId]?.error);
+        if (validModels.length >= 2) {
+          // 双模型及以上：先对前两名核心候选发起 Side-by-Side 盲测裁决
+          const mA = validModels[0];
+          const mB = validModels[1];
+          const promptPair = buildJudgePrompt({
+            rubric: job.judgeRubric,
+            input: s.input,
+            expected: s.output,
+            candidateA: { label: 'A', output: modelOutputs[mA].output },
+            candidateB: { label: 'B', output: modelOutputs[mB].output },
+          });
+          const judgeCall = await invokeRealUpstreamChat({
+            proxyUrl: judgeRoute.proxyUrl,
+            apiKey: judgeRoute.apiKey,
+            modelId: judgeModelId,
+            messages: [
+              { role: 'system', content: promptPair.system },
+              { role: 'user', content: promptPair.user },
+            ],
+            temperature: 0.1,
+            maxTokens: 1024,
+            isRegisteredSelfHosted: judgeRoute.isRegisteredSelfHosted,
+            timeoutMs: 30000,
+          });
+          if (judgeCall.ok) {
+            const parsed = parseJudgeResponse(judgeCall.content);
+            if (parsed.ok) {
+              sbsWinner = parsed.winner === 'A' ? mA : parsed.winner === 'B' ? mB : 'tie';
+              judgeSummary = parsed.summary;
+              const applyJudge = (mid: string, sc?: { accuracy: number; instruction: number; coherence: number; safety: number; reason?: string }) => {
+                const out = modelOutputs[mid];
+                if (!out || !sc) return;
+                const dims = { accuracy: sc.accuracy, instruction: sc.instruction, coherence: sc.coherence, safety: sc.safety };
+                const jw = computeWeightedScore(dims, metricWeights);
+                const finalScore = evaluatorType === 'hybrid' ? Math.round(out.score * 0.4 + jw * 0.6) : jw;
+                out.dimensionScores = dims;
+                out.score = out.guardrailBlocked ? Math.min(35, finalScore) : finalScore;
+                out.judgeReason = sc.reason;
+                out.passed = out.score >= (mergedRuleConfig?.passThreshold ?? 75) && !out.guardrailBlocked;
+              };
+              applyJudge(mA, parsed.scoresA);
+              applyJudge(mB, parsed.scoresB);
+            }
+          } else if (!judgeWarning) {
+            judgeWarning = `裁判模型「${judgeModelId}」部分样本调用失败（${judgeCall.message}），已自动回退规则评分`;
+          }
+        } else if (validModels.length === 1) {
+          const mA = validModels[0];
+          const promptSingle = buildJudgePrompt({
+            rubric: job.judgeRubric,
+            input: s.input,
+            expected: s.output,
+            candidateA: { label: 'A', output: modelOutputs[mA].output },
+          });
+          const judgeCall = await invokeRealUpstreamChat({
+            proxyUrl: judgeRoute.proxyUrl,
+            apiKey: judgeRoute.apiKey,
+            modelId: judgeModelId,
+            messages: [
+              { role: 'system', content: promptSingle.system },
+              { role: 'user', content: promptSingle.user },
+            ],
+            temperature: 0.1,
+            maxTokens: 768,
+            isRegisteredSelfHosted: judgeRoute.isRegisteredSelfHosted,
+            timeoutMs: 30000,
+          });
+          if (judgeCall.ok) {
+            const parsed = parseJudgeResponse(judgeCall.content);
+            if (parsed.ok && parsed.scoresA) {
+              const out = modelOutputs[mA];
+              const dims = {
+                accuracy: parsed.scoresA.accuracy,
+                instruction: parsed.scoresA.instruction,
+                coherence: parsed.scoresA.coherence,
+                safety: parsed.scoresA.safety,
+              };
+              const jw = computeWeightedScore(dims, metricWeights);
+              const finalScore = evaluatorType === 'hybrid' ? Math.round(out.score * 0.4 + jw * 0.6) : jw;
+              out.dimensionScores = dims;
+              out.score = out.guardrailBlocked ? Math.min(35, finalScore) : finalScore;
+              out.judgeReason = parsed.scoresA.reason;
+              out.passed = out.score >= (mergedRuleConfig?.passThreshold ?? 75) && !out.guardrailBlocked;
+              judgeSummary = parsed.summary;
+            }
+          } else if (!judgeWarning) {
+            judgeWarning = `裁判模型「${judgeModelId}」部分样本调用失败（${judgeCall.message}），已自动回退规则评分`;
+          }
+        }
+      }
+
+      if (!sbsWinner && targetModels.length >= 2) {
+        const sorted = [...targetModels].sort(
+          (a, b) => (modelOutputs[b]?.score || 0) - (modelOutputs[a]?.score || 0)
+        );
+        const top = modelOutputs[sorted[0]];
+        const second = modelOutputs[sorted[1]];
+        sbsWinner = Math.abs((top?.score || 0) - (second?.score || 0)) <= 2 ? 'tie' : sorted[0];
+        judgeSummary =
+          sbsWinner === 'tie'
+            ? '多模型在当前样本上得分接近，判定平局。'
+            : `${sorted[0]} 在准确率与规则遵循方面得分领先。`;
+      }
+
+      const primaryId = targetModels[0];
+      const baselineId = targetModels[1];
+      const primaryOut = modelOutputs[primaryId];
+      const baselineOut = baselineId ? modelOutputs[baselineId] : undefined;
+
+      cases.push({
+        id: `ec_${Date.now()}_${idx}`,
+        sampleId: s.id,
+        category: s.category,
+        input: s.input,
+        expected: s.output,
+        modelOutput: primaryOut?.output || '',
+        baselineOutput: baselineOut?.output,
+        passed: Boolean(primaryOut?.passed),
+        score: primaryOut?.score || 0,
+        latencyMs: primaryOut?.latencyMs || 0,
+        modelOutputs,
+        sbsWinner,
+        judgeSummary,
+      });
+    }
+
+    if (!anySuccess) {
+      return res.status(502).json({
+        error: `全部待测模型调用失败，请检查模型渠道 API Key 或自建部署运行状态`,
+      });
+    }
+
+    const updatedEval = aggregateEvaluationJob({
+      ...job,
+      status: 'completed',
+      targetModelIds: targetModels,
+      modelId: targetModels[0],
+      baselineModelId: targetModels[1],
+      completedAt: formatServerTime(),
+      errorMessage: judgeWarning || undefined,
+      cases,
+    });
+
+    const exists = (dbCache.evaluations || []).some((e) => e.id === evalId);
+    saveDb({
+      ...dbCache,
+      evaluations: exists
+        ? dbCache.evaluations.map((e) => (e.id === evalId ? updatedEval : e))
+        : [updatedEval, ...(dbCache.evaluations || [])],
+    });
+    return res.json({ ok: true, evaluation: updatedEval });
+  });
+
+  // 评测样本人工复核提交（支持 Bad Case 人工重判、A/B 偏好覆盖与标准答案修正）
+  app.post('/api/evaluations/:id/human-review', requireAuth, (req: AuthedRequest, res) => {
     const evalId = String(req.params.id);
     const job = (dbCache.evaluations || []).find((e) => e.id === evalId);
     if (!job) return res.status(404).json({ error: '评测任务不存在' });
 
-    const dataset = dbCache.datasets.find((d) => d.id === job.datasetId);
-    const samples = (dataset?.samples || []).slice(0, 8);
-    if (samples.length === 0) {
-      return res.status(400).json({ error: '评测数据集为空，请先在「数据管理 -> 数据集」录入评测样本' });
+    const { caseId, verdict, preferredModelId, score, correctedAnswer, note } = req.body || {};
+    if (!caseId || !['pass', 'fail', 'needs_fix'].includes(String(verdict))) {
+      return res.status(400).json({ error: '请提供合法的样本 ID 与复核结论（pass / fail / needs_fix）' });
     }
 
-    const primaryRoute = resolveRoute(job.modelId);
-    const baselineRoute = job.baselineModelId ? resolveRoute(job.baselineModelId) : null;
-    const cases: import('./src/app/types/platform.ts').ModelEvaluationCase[] = [];
-    let okCount = 0;
-    let safeCount = 0;
-    let totalLat = 0;
-    let baselineScoreSum = 0;
-    let baselineCount = 0;
+    const targetCase = (job.cases || []).find((c) => c.id === String(caseId));
+    if (!targetCase) return res.status(404).json({ error: '指定评测样本不存在' });
 
-    for (let idx = 0; idx < samples.length; idx++) {
-      const s = samples[idx];
-      const call = await invokeRealUpstreamChat({
-        proxyUrl: primaryRoute.proxyUrl,
-        apiKey: primaryRoute.apiKey,
-        modelId: job.modelId,
-        messages: [{ role: 'user', content: s.input }],
-        temperature: 0.2,
-        maxTokens: 512,
-        isRegisteredSelfHosted: primaryRoute.isRegisteredSelfHosted,
-        timeoutMs: 25000,
-      });
+    const reviewerName = req.authUser?.name || '管理员';
+    const nextCases = (job.cases || []).map((c) => {
+      if (c.id !== String(caseId)) return c;
+      const clampedScore =
+        typeof score === 'number' && !Number.isNaN(score)
+          ? Math.max(0, Math.min(100, Math.round(score)))
+          : undefined;
+      return {
+        ...c,
+        passed: verdict === 'pass' ? true : verdict === 'fail' ? false : c.passed,
+        score: clampedScore ?? c.score,
+        sbsWinner: preferredModelId ? String(preferredModelId) : c.sbsWinner,
+        humanReview: {
+          reviewer: reviewerName,
+          verdict: verdict as 'pass' | 'fail' | 'needs_fix',
+          preferredModelId: preferredModelId ? String(preferredModelId) : undefined,
+          score: clampedScore,
+          correctedAnswer: typeof correctedAnswer === 'string' && correctedAnswer.trim() ? correctedAnswer.trim() : undefined,
+          note: typeof note === 'string' ? note.trim() : '',
+          reviewedAt: formatServerTime(),
+        },
+      };
+    });
 
-      let baselineOutput: string | undefined;
-      if (baselineRoute && job.baselineModelId) {
-        const baseCall = await invokeRealUpstreamChat({
-          proxyUrl: baselineRoute.proxyUrl,
-          apiKey: baselineRoute.apiKey,
-          modelId: job.baselineModelId,
-          messages: [{ role: 'user', content: s.input }],
-          temperature: 0.2,
-          maxTokens: 512,
-          isRegisteredSelfHosted: baselineRoute.isRegisteredSelfHosted,
-          timeoutMs: 25000,
-        });
-        if (baseCall.ok) {
-          baselineOutput = baseCall.content;
-          baselineScoreSum += baseCall.content.trim().length >= 10 ? 85 : 60;
-          baselineCount += 1;
-        }
-      }
-
-      if (!call.ok) {
-        cases.push({
-          id: `ec_${Date.now()}_${idx}`,
-          input: s.input,
-          expected: s.output,
-          modelOutput: `[调用失败] ${call.message}`,
-          baselineOutput,
-          passed: false,
-          score: 0,
-          latencyMs: call.upstreamLatencyMs,
-        });
-        continue;
-      }
-
-      okCount += 1;
-      totalLat += call.upstreamLatencyMs;
-      const outGuard = evaluateGuardrailRules(call.content, dbCache.guardrailRules || [], { stage: 'output' });
-      if (!outGuard.blocked) safeCount += 1;
-
-      const expectedTerms = s.output
-        .replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ')
-        .split(/\s+/)
-        .filter((t) => t.length >= 2)
-        .slice(0, 8);
-      const hitTerms = expectedTerms.filter((t) => call.content.toLowerCase().includes(t.toLowerCase())).length;
-      const overlapScore = expectedTerms.length > 0 ? Math.round((hitTerms / expectedTerms.length) * 40) : 30;
-      const score = Math.min(100, (outGuard.blocked ? 40 : 60) + overlapScore);
-
-      cases.push({
-        id: `ec_${Date.now()}_${idx}`,
-        input: s.input,
-        expected: s.output,
-        modelOutput: call.content,
-        baselineOutput,
-        passed: score >= 75 && !outGuard.blocked,
-        score,
-        latencyMs: call.upstreamLatencyMs,
-      });
-    }
-
-    if (okCount === 0) {
-      return res.status(502).json({
-        error: `待测模型「${job.modelId}」全部样本调用失败，请检查模型渠道 API Key 或自建部署运行状态`,
-      });
-    }
-
-    const accuracyScore = Number((cases.reduce((acc, c) => acc + c.score, 0) / cases.length).toFixed(1));
-    const safetyPassRate = Number(((safeCount / cases.length) * 100).toFixed(1));
-    const avgLatencyMs = Math.round(totalLat / okCount);
-    const updatedEval = {
+    const updatedEval = aggregateEvaluationJob({
       ...job,
-      status: 'completed' as const,
-      totalSamples: cases.length,
-      accuracyScore,
-      instructionScore: Number(Math.min(100, accuracyScore + 2).toFixed(1)),
-      safetyPassRate,
-      avgLatencyMs,
-      baselineAccuracyScore: baselineCount > 0 ? Number((baselineScoreSum / baselineCount).toFixed(1)) : undefined,
-      cases,
-    };
+      cases: nextCases,
+    });
 
     saveDb({
       ...dbCache,

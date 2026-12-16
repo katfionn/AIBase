@@ -27,6 +27,25 @@ import {
 } from '../../server/storage/config';
 import { ProductionStorageManager } from '../../server/storage/storageManager';
 import { LocalVectorDriver } from '../../server/storage/vectorAdapters';
+import {
+  BUILTIN_BENCHMARKS,
+  aggregateEvaluationJob,
+  buildModelLeaderboard,
+  computeWeightedScore,
+  evaluateOutputByRules,
+  exportEvaluationToCsv,
+  exportEvaluationToMarkdown,
+  extractJsonFromText,
+  parseJudgeResponse,
+  runLocalDemoEvaluation,
+} from './evaluationEngine';
+import {
+  buildVectorEntriesFromKnowledgeBase,
+  cosineSimilarity,
+  embedTextToVector256,
+  searchVectorEntries,
+  VECTOR_DIMENSION,
+} from '../services/demoVectorStore';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -640,6 +659,133 @@ test('LocalVectorDriver upserts KnowledgeBase chunks, ranks relevant vectors, an
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('evaluationEngine deterministic rules, JSON extraction, and LLM-as-a-Judge parser work reliably', () => {
+  assert.ok(BUILTIN_BENCHMARKS.length >= 5, 'should ship 5 industry benchmark suites');
+
+  // 1. JSON extraction from markdown code blocks
+  const extracted = extractJsonFromText('好的，以下是结果：\n```json\n{"order_id":"ORD-1","amount":99.5}\n```');
+  assert.equal(extracted.valid, true);
+  assert.equal((extracted.parsed as { order_id: string }).order_id, 'ORD-1');
+
+  // 2. Deterministic rule evaluator catches invalid JSON and forbidden keywords
+  const failedRule = evaluateOutputByRules({
+    output: '这是全网第一的解决方案，直接返回文字',
+    expected: '{"ok":true}',
+    ruleConfig: {
+      requireJson: true,
+      requiredKeywords: ['退款'],
+      forbiddenKeywords: ['全网第一'],
+      maxChars: 100,
+    },
+  });
+  assert.equal(failedRule.passed, false);
+  assert.ok(failedRule.ruleChecks.some((c) => c.key === 'json_valid' && !c.passed));
+  assert.ok(failedRule.ruleChecks.some((c) => c.key === 'forbidden_keywords' && !c.passed));
+
+  const passedRule = evaluateOutputByRules({
+    output: '{"ok":true,"policy":"7天无理由退款"}',
+    expected: '{"ok":true,"policy":"7天无理由退款"}',
+    ruleConfig: {
+      requireJson: true,
+      requiredKeywords: ['退款'],
+      forbiddenKeywords: ['全网第一'],
+      maxChars: 100,
+    },
+  });
+  assert.equal(passedRule.passed, true);
+
+  // 3. Judge JSON parser and weighted score
+  const judgeRaw =
+    '```json\n{"a":{"accuracy":92,"instruction":95,"coherence":90,"safety":100,"reason":"准确且规范"},"b":{"accuracy":80,"instruction":75,"coherence":85,"safety":100,"reason":"略微冗长"},"winner":"A","summary":"A 模型格式更严格"}\n```';
+  const parsed = parseJudgeResponse(judgeRaw);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.winner, 'A');
+  assert.equal(parsed.scoresA?.accuracy, 92);
+
+  const weighted = computeWeightedScore(parsed.scoresA!);
+  assert.ok(weighted >= 90 && weighted <= 100);
+});
+
+test('runLocalDemoEvaluation aggregates multi-model leaderboard and exports Markdown & CSV', () => {
+  const seed = createSeedDatabase();
+  const suite = BUILTIN_BENCHMARKS[2]; // JSON structured suite
+  const result = runLocalDemoEvaluation({
+    job: {
+      id: 'eval_unit_test_01',
+      name: 'JSON 能力多模型单元测试',
+      evalMode: 'arena_ab',
+      evaluatorType: 'hybrid',
+      datasetSource: 'builtin_benchmark',
+      modelId: 'claude-3-7-sonnet',
+      baselineModelId: 'gpt-4o',
+      targetModelIds: ['claude-3-7-sonnet', 'gpt-4o'],
+      datasetId: suite.id,
+      datasetName: suite.name,
+      status: 'running',
+      totalSamples: 0,
+      accuracyScore: 0,
+      instructionScore: 0,
+      safetyPassRate: 100,
+      avgLatencyMs: 0,
+      ruleConfig: { requireJson: true },
+      cases: [],
+      createdAt: '2026-06-09 10:00:00',
+    },
+    samples: suite.samples.map((s) => ({
+      id: s.id,
+      input: s.input,
+      expected: s.expected,
+      category: s.category,
+      ruleConfig: s.ruleConfig,
+    })),
+    guardrailRules: seed.guardrailRules,
+  });
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.totalSamples, suite.samples.length);
+  assert.equal(result.modelSummaries?.length, 2);
+  assert.ok(result.avgLatencyMs > 0);
+  assert.ok((result.estimatedCostUsd || 0) >= 0);
+
+  const reAggregated = aggregateEvaluationJob(result);
+  assert.equal(reAggregated.modelSummaries?.length, 2);
+
+  const leaderboard = buildModelLeaderboard([...seed.evaluations, result]);
+  assert.ok(leaderboard.length >= 2);
+  assert.ok(leaderboard[0].overallScore >= leaderboard[leaderboard.length - 1].overallScore);
+
+  const md = exportEvaluationToMarkdown(result);
+  assert.ok(md.includes('# AIbase 模型评测对比报告'));
+  assert.ok(md.includes('claude-3-7-sonnet'));
+
+  const csv = exportEvaluationToCsv(result);
+  assert.ok(csv.includes('"SampleIndex","Category","ModelId"'));
+  assert.ok(csv.split('\n').length >= suite.samples.length + 1);
+});
+
+test('demoVectorStore builds 256-dim normalized embeddings and ranks matching Chinese/English KB chunks first', () => {
+  const v1 = embedTextToVector256('跨境电商七天无理由退货退款政策');
+  const v2 = embedTextToVector256('电商平台退货与退款处理流程');
+  const v3 = embedTextToVector256('GPU CUDA tensor parallel vLLM inference deployment');
+
+  assert.equal(v1.length, VECTOR_DIMENSION);
+  const norm = Math.sqrt(v1.reduce((acc, x) => acc + x * x, 0));
+  assert.ok(Math.abs(norm - 1) < 0.01, `vector should be unit L2 normalized, got ${norm}`);
+  assert.ok(cosineSimilarity(v1, v1) > 0.99);
+  assert.ok(cosineSimilarity(v1, v2) > cosineSimilarity(v1, v3), 'related Chinese docs should have higher cosine similarity');
+
+  const seed = createSeedDatabase();
+  const kb = seed.knowledgeBases[0];
+  const entries = buildVectorEntriesFromKnowledgeBase(kb);
+  assert.ok(entries.length > 0);
+
+  const query = kb.docs[0].title;
+  const hits = searchVectorEntries(entries, query, [kb.id], { topK: 3, minScore: 0.05, searchMode: 'hybrid' });
+  assert.ok(hits.length >= 1);
+  assert.equal(hits[0].docId, kb.docs[0].id);
+});
+
 
 
 

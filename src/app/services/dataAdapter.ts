@@ -657,16 +657,45 @@ export async function runTrainingAction(
 
 export async function runEvaluationJob(
   mode: RuntimeMode,
-  evalId: string
+  evalId: string,
+  jobPayload?: ModelEvaluationJob
 ): Promise<{ ok: boolean; evaluation?: ModelEvaluationJob; error?: string }> {
   if (mode === 'production') {
     const res = await fetch(`/api/evaluations/${encodeURIComponent(evalId)}/run`, {
       method: 'POST',
       headers: authHeaders(),
+      body: JSON.stringify(jobPayload ? { job: jobPayload } : {}),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { ok: false, error: json.error || `评测执行失败 (HTTP ${res.status})` };
+    }
+    return { ok: true, evaluation: json.evaluation };
+  }
+  return { ok: true };
+}
+
+export async function submitEvaluationHumanReview(
+  mode: RuntimeMode,
+  evalId: string,
+  payload: {
+    caseId: string;
+    verdict: 'pass' | 'fail' | 'needs_fix';
+    preferredModelId?: string;
+    score?: number;
+    correctedAnswer?: string;
+    note?: string;
+  }
+): Promise<{ ok: boolean; evaluation?: ModelEvaluationJob; error?: string }> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/evaluations/${encodeURIComponent(evalId)}/human-review`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: json.error || `提交人工复核失败 (HTTP ${res.status})` };
     }
     return { ok: true, evaluation: json.evaluation };
   }

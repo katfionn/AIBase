@@ -28,6 +28,8 @@ import {
 } from '../utils/ragChunker';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
+import { DemoLocalStorageBar } from '../components/platform/DemoLocalStorageBar';
+import { searchBrowserVectors } from '../services/demoVectorStore';
 import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
 
 type KbSection = 'docs' | 'retrieval' | 'apps' | 'settings';
@@ -77,6 +79,7 @@ function highlightMatchedText(text: string, terms: string[]): React.ReactNode {
 export function KnowledgeBaseView() {
   const {
     db,
+    runtimeMode,
     upsertKnowledgeBase,
     deleteKnowledgeBase,
     addKnowledgeDoc,
@@ -384,7 +387,7 @@ export function KnowledgeBaseView() {
     toast.success('知识库已创建');
   };
 
-  const handleRunRetrievalTest = (overrideQuery?: string) => {
+  const handleRunRetrievalTest = async (overrideQuery?: string) => {
     if (!activeKb) return;
     const q = (overrideQuery ?? queryText).trim();
     if (!q) {
@@ -393,6 +396,57 @@ export function KnowledgeBaseView() {
     }
     if (overrideQuery !== undefined) setQueryText(overrideQuery);
     const t0 = performance.now();
+
+    if (runtimeMode === 'demo') {
+      const vecRes = await searchBrowserVectors([activeKb.id], q, {
+        topK: testTopK,
+        minScore: Math.max(0.05, testThreshold * 0.45),
+        searchMode: testMode === 'fulltext' ? 'keyword' : testMode,
+      });
+
+      const mapped: RetrievalHit[] = [];
+      for (const hit of vecRes.hits) {
+        const doc = activeKb.docs.find((d) => d.id === hit.docId);
+        if (!doc) continue;
+        const chunk =
+          (doc.chunks || []).find((c) => c.id === hit.chunkId) || {
+            id: hit.chunkId,
+            index: hit.chunkIndex,
+            content: hit.content,
+            charCount: hit.content.length,
+            enabled: true,
+            keywords: hit.matchedTerms,
+            hitCount: 0,
+          };
+        mapped.push({
+          doc,
+          chunk,
+          score: hit.hybridScore,
+          vectorScore: hit.vectorScore,
+          keywordScore: hit.keywordScore,
+          matchedTerms: hit.matchedTerms,
+        });
+      }
+
+      const finalHits =
+        mapped.length > 0
+          ? mapped
+          : retrieveChunksFromKnowledgeBase(activeKb, q, {
+              mode: testMode,
+              hybridAlpha: testAlpha,
+              topK: testTopK,
+              scoreThreshold: testThreshold,
+              rerankEnabled: testRerank,
+            });
+      setTestHits(finalHits);
+      setTestLatency(vecRes.latencyMs);
+      const nowTime = new Date().toTimeString().slice(0, 8);
+      setQueryHistory((prev) =>
+        [{ query: q, hits: finalHits.length, time: nowTime }, ...prev.filter((h) => h.query !== q)].slice(0, 8)
+      );
+      return;
+    }
+
     const hits = retrieveChunksFromKnowledgeBase(activeKb, q, {
       mode: testMode,
       hybridAlpha: testAlpha,
@@ -458,6 +512,13 @@ export function KnowledgeBaseView() {
             <Plus size={15} /> 新建知识库
           </button>
         </div>
+
+        {/* Demo 模式本地向量索引与目录持久化栏 */}
+        {runtimeMode === 'demo' && (
+          <div className="px-5 pt-3 shrink-0">
+            <DemoLocalStorageBar module="knowledge_base" />
+          </div>
+        )}
 
         {/* 检索与模式筛选栏 */}
         <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 shrink-0">

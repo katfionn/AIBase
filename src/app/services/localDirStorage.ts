@@ -20,6 +20,7 @@ export interface FsDirectoryHandle {
   queryPermission?: (desc?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
   requestPermission?: (desc?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FsFileHandle>;
+  getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<FsDirectoryHandle>;
 }
 
 export interface LocalDirStatus {
@@ -29,6 +30,7 @@ export interface LocalDirStatus {
   permission: 'granted' | 'prompt' | 'denied' | 'none';
   lastSyncedAt: string | null;
   fileName: string;
+  syncedFileCount?: number;
   unsupportedReason?: string;
 }
 
@@ -160,6 +162,7 @@ export async function getLocalDirStatus(): Promise<LocalDirStatus> {
     permission,
     lastSyncedAt,
     fileName: DB_FILENAME,
+    syncedFileCount: lastSyncedFileCount,
     unsupportedReason: sup.reason,
   };
 }
@@ -234,7 +237,16 @@ export async function readDatabaseFromBoundDir(): Promise<PlatformDatabase | nul
   }
 }
 
-export async function writeDatabaseToBoundDir(db: PlatformDatabase): Promise<boolean> {
+let lastSyncedFileCount = 0;
+
+function sanitizeFileSlug(id: string): string {
+  return id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'item';
+}
+
+export async function writeDatabaseToBoundDir(
+  db: PlatformDatabase,
+  vectorSnapshot?: Array<Record<string, unknown>>
+): Promise<boolean> {
   const handle = await restoreHandle();
   if (!handle) return false;
   try {
@@ -242,10 +254,70 @@ export async function writeDatabaseToBoundDir(db: PlatformDatabase): Promise<boo
       const perm = await handle.queryPermission({ mode: 'readwrite' });
       if (perm !== 'granted') return false;
     }
-    const fileHandle = await handle.getFileHandle(DB_FILENAME, { create: true });
-    const writable = await fileHandle.createWritable();
-    await writable.write(JSON.stringify(db, null, 2));
-    await writable.close();
+    let fileCount = 0;
+    const writeTextFile = async (dir: FsDirectoryHandle, fileName: string, content: string) => {
+      const fh = await dir.getFileHandle(fileName, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(content);
+      await writable.close();
+      fileCount += 1;
+    };
+
+    await writeTextFile(handle, DB_FILENAME, JSON.stringify(db, null, 2));
+
+    if (vectorSnapshot) {
+      await writeTextFile(
+        handle,
+        'aibase-vectors.json',
+        JSON.stringify(
+          {
+            schemaVersion: '1.0',
+            dimension: 256,
+            updatedAt: new Date().toISOString(),
+            count: vectorSnapshot.length,
+            entries: vectorSnapshot,
+          },
+          null,
+          2
+        )
+      );
+    }
+
+    if (handle.getDirectoryHandle) {
+      // 同步数据集为标准 JSONL 文件，方便本地脚本/评测复用
+      try {
+        const dsDir = await handle.getDirectoryHandle('datasets', { create: true });
+        for (const ds of db.datasets || []) {
+          const jsonl = (ds.samples || [])
+            .map((s) =>
+              JSON.stringify({
+                id: s.id,
+                instruction: s.input,
+                output: s.output,
+                rejectedOutput: s.rejectedOutput,
+                quality: s.quality,
+                tags: s.tags || [],
+              })
+            )
+            .join('\n');
+          await writeTextFile(dsDir, `${sanitizeFileSlug(ds.id)}.jsonl`, jsonl);
+        }
+      } catch {
+        // ignore sub-folder write error
+      }
+
+      // 同步知识库文档与切片至 knowledge_bases 目录
+      try {
+        const kbDir = await handle.getDirectoryHandle('knowledge_bases', { create: true });
+        for (const kb of db.knowledgeBases || []) {
+          await writeTextFile(kbDir, `${sanitizeFileSlug(kb.id)}.json`, JSON.stringify(kb, null, 2));
+        }
+      } catch {
+        // ignore sub-folder write error
+      }
+    }
+
+    lastSyncedFileCount = fileCount;
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     lastSyncedAt = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -253,4 +325,8 @@ export async function writeDatabaseToBoundDir(db: PlatformDatabase): Promise<boo
   } catch {
     return false;
   }
+}
+
+export function getLastSyncedFileCount(): number {
+  return lastSyncedFileCount;
 }

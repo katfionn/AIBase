@@ -25,6 +25,7 @@ import { usePlatform } from '../store/platformStore';
 import type { Dataset, DatasetSample, DatasetType } from '../types/platform';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
+import { DemoLocalStorageBar } from '../components/platform/DemoLocalStorageBar';
 
 type DatasetSection = 'samples' | 'export' | 'versions' | 'settings';
 type ExportFormat = 'openai_jsonl' | 'alpaca' | 'sharegpt' | 'dpo_jsonl';
@@ -636,6 +637,8 @@ export function DatasetManagementView() {
             新建数据集
           </button>
         </div>
+
+        <DemoLocalStorageBar module="dataset" />
 
         {/* 搜索与类型过滤 */}
         <div className="flex flex-wrap items-center justify-between gap-3">

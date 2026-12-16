@@ -555,8 +555,92 @@ export interface ModelDeployment {
   updatedAt: string;
 }
 
+export type EvaluationMode = 'single' | 'arena_ab' | 'benchmark';
+export type EvaluationEvaluatorType = 'rule' | 'llm_judge' | 'hybrid' | 'human';
+export type EvaluationDatasetSource = 'custom_dataset' | 'builtin_benchmark';
+
+export interface EvalRuleCheckResult {
+  key: string;
+  label: string;
+  passed: boolean;
+  detail?: string;
+}
+
+export interface EvalRuleConfig {
+  requireJson?: boolean;
+  requiredKeywords?: string[];
+  forbiddenKeywords?: string[];
+  maxChars?: number;
+  exactMatch?: boolean;
+  passThreshold?: number;
+}
+
+export interface EvalMetricWeight {
+  key: 'accuracy' | 'instruction' | 'coherence' | 'safety' | 'efficiency';
+  label: string;
+  weight: number; // 0-100, sum = 100
+}
+
+export interface EvalModelOutput {
+  modelId: string;
+  output: string;
+  score: number;
+  passed: boolean;
+  dimensionScores: {
+    accuracy: number;
+    instruction: number;
+    coherence: number;
+    safety: number;
+  };
+  latencyMs: number;
+  ttftMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  tps: number;
+  estimatedCostUsd: number;
+  ruleChecks: EvalRuleCheckResult[];
+  judgeReason?: string;
+  guardrailBlocked?: boolean;
+  error?: string;
+}
+
+export interface EvalHumanReview {
+  score?: number;
+  verdict: 'pass' | 'fail' | 'needs_fix';
+  preferredModelId?: string; // modelId | 'tie'
+  correctedAnswer?: string;
+  note?: string;
+  reviewer: string;
+  reviewedAt: string;
+}
+
+export interface EvalModelSummary {
+  modelId: string;
+  overallScore: number;
+  passRate: number;
+  dimensionScores: {
+    accuracy: number;
+    instruction: number;
+    coherence: number;
+    safety: number;
+  };
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  avgTtftMs: number;
+  avgTps: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  winCount: number;
+  tieCount: number;
+  lossCount: number;
+  failedCount: number;
+}
+
 export interface ModelEvaluationCase {
   id: string;
+  sampleId?: string;
+  category?: string;
+  systemPrompt?: string;
   input: string;
   expected: string;
   modelOutput: string;
@@ -564,24 +648,53 @@ export interface ModelEvaluationCase {
   passed: boolean;
   score: number;
   latencyMs: number;
+  // 多模型明细、规则检查、裁判理由、人工复核与难例回流
+  modelOutputs?: Record<string, EvalModelOutput>;
+  sbsWinner?: string; // modelId | 'tie'
+  judgeSummary?: string;
+  humanReview?: EvalHumanReview;
+  reflowedToDatasetId?: string;
 }
 
 export interface ModelEvaluationJob {
   id: string;
   name: string;
+  description?: string;
+  evalMode?: EvaluationMode;
+  evaluatorType?: EvaluationEvaluatorType;
+  datasetSource?: EvaluationDatasetSource;
   modelId: string;
   baselineModelId?: string;
+  targetModelIds?: string[];
+  judgeModelId?: string;
+  judgeRubric?: string;
+  systemPrompt?: string;
+  temperature?: number;
+  maxTokens?: number;
+  sampleLimit?: number;
+  ruleConfig?: EvalRuleConfig;
+  metricWeights?: EvalMetricWeight[];
   datasetId: string;
   datasetName: string;
-  status: 'completed' | 'running';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  progress?: { completed: number; total: number };
+  errorMessage?: string;
   totalSamples: number;
   accuracyScore: number;
   instructionScore: number;
   safetyPassRate: number;
   avgLatencyMs: number;
+  p95LatencyMs?: number;
+  avgTtftMs?: number;
+  avgTps?: number;
+  totalTokens?: number;
+  estimatedCostUsd?: number;
+  passRate?: number;
   baselineAccuracyScore?: number;
+  modelSummaries?: EvalModelSummary[];
   cases: ModelEvaluationCase[];
   createdAt: string;
+  completedAt?: string;
 }
 
 export interface KnowledgeChunk {

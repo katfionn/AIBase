@@ -39,6 +39,7 @@ import {
   logoutSession,
   persistDatabase,
   resetDatabase,
+  submitEvaluationHumanReview,
 } from '../services/dataAdapter';
 import {
   getLocalDirStatus,
@@ -49,6 +50,12 @@ import {
   writeDatabaseToBoundDir,
   type LocalDirStatus,
 } from '../services/localDirStorage';
+import {
+  exportBrowserVectorsSnapshot,
+  syncAllKnowledgeBasesToBrowserVectors,
+  type BrowserVectorStats,
+} from '../services/demoVectorStore';
+import { aggregateEvaluationJob } from '../utils/evaluationEngine';
 import { registerDemoBrowserApiBridge } from '../services/demoLocalApiEngine';
 import { exportDatabaseToFile, parseImportedDatabase, hydrateDatabase } from '../services/localDb';
 import { formatDateTime } from '../utils/formatDate';
@@ -61,6 +68,8 @@ interface PlatformContextValue {
   hasDemoBundle: boolean;
   bootstrapStatus: BootstrapStatus | null;
   localDirStatus: LocalDirStatus;
+  browserVectorStats: BrowserVectorStats;
+  syncBrowserVectorsNow: () => Promise<BrowserVectorStats>;
   currentUser: UserAccount | null;
   setCurrentUser: (user: UserAccount | null) => void;
   completeAuthSession: (session: AuthSession) => Promise<void>;
@@ -115,7 +124,25 @@ interface PlatformContextValue {
   updateDeploymentStatus: (id: string, status: ModelDeployment['status']) => void;
   mountDeploymentToChannel: (depId: string) => void;
   deleteDeployment: (id: string) => void;
-  createEvaluationJob: (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>) => void;
+  createEvaluationJob: (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>) => ModelEvaluationJob;
+  updateEvaluationJob: (ev: ModelEvaluationJob) => void;
+  saveEvaluationHumanReview: (
+    evalId: string,
+    payload: {
+      caseId: string;
+      verdict: 'pass' | 'fail' | 'needs_fix';
+      preferredModelId?: string;
+      score?: number;
+      correctedAnswer?: string;
+      note?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  reflowEvaluationCaseToDataset: (
+    evalId: string,
+    caseId: string,
+    datasetId: string,
+    override?: { output?: string; rejectedOutput?: string; quality?: DatasetSample['quality'] }
+  ) => boolean;
   deleteEvaluationJob: (id: string) => void;
   refreshFromServer: () => Promise<void>;
   upsertKnowledgeBase: (kb: Omit<KnowledgeBase, 'id' | 'updatedAt' | 'docs'> & { id?: string; docs?: KnowledgeDoc[] }) => void;
@@ -167,6 +194,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     lastSyncedAt: null,
     fileName: 'aibase-demo-db.json',
   });
+  const [browserVectorStats, setBrowserVectorStats] = useState<BrowserVectorStats>({
+    engineName: '浏览器 IndexedDB 向量索引',
+    dimension: 256,
+    totalVectors: 0,
+    kbCounts: {},
+    storageKbApprox: 0,
+    indexedDbReady: false,
+  });
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
 
   useEffect(() => {
@@ -185,6 +220,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setDb(loaded);
         dbRef.current = loaded;
         setLocalDirStatus(dirStat);
+        // 同步知识库至浏览器本地 IndexedDB 向量索引
+        syncAllKnowledgeBasesToBrowserVectors(loaded.knowledgeBases || [])
+          .then((stats) => {
+            if (active) setBrowserVectorStats(stats);
+          })
+          .catch(() => {});
         // 挂载纯前端本地 /v1/* 开放 API 引擎（零后端运行，支持浏览页内实测与 window.aibaseLocalApi）
         unregisterBridge = registerDemoBrowserApiBridge(
           () => dbRef.current,
@@ -266,6 +307,29 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [runtimeMode, updateDb]
   );
 
+  // Demo 模式下知识库变动时自动重建浏览器本地向量索引
+  useEffect(() => {
+    if (runtimeMode !== 'demo' || loading) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      syncAllKnowledgeBasesToBrowserVectors(db.knowledgeBases || [])
+        .then((stats) => {
+          if (!cancelled) setBrowserVectorStats(stats);
+        })
+        .catch(() => {});
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [runtimeMode, loading, db.knowledgeBases]);
+
+  const syncBrowserVectorsNow = useCallback(async () => {
+    const stats = await syncAllKnowledgeBasesToBrowserVectors(dbRef.current.knowledgeBases || []);
+    setBrowserVectorStats(stats);
+    return stats;
+  }, []);
+
   const bindLocalDir = useCallback(async () => {
     const picked = await pickLocalDataDirectory();
     if (!picked.ok) {
@@ -278,9 +342,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       dbRef.current = hydrated;
       setDb(hydrated);
       await persistDatabase('demo', hydrated);
+      const stats = await syncAllKnowledgeBasesToBrowserVectors(hydrated.knowledgeBases || []);
+      setBrowserVectorStats(stats);
       loadedFromDir = true;
     } else {
-      await writeDatabaseToBoundDir(dbRef.current);
+      const vecSnap = await exportBrowserVectorsSnapshot();
+      await writeDatabaseToBoundDir(dbRef.current, vecSnap as unknown as Array<Record<string, unknown>>);
     }
     const nextStatus = await getLocalDirStatus();
     setLocalDirStatus(nextStatus);
@@ -292,7 +359,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const nextStatus = await getLocalDirStatus();
     setLocalDirStatus(nextStatus);
     if (!granted) return { ok: false, error: '未授予目录读写权限' };
-    await writeDatabaseToBoundDir(dbRef.current);
+    const vecSnap = await exportBrowserVectorsSnapshot();
+    await writeDatabaseToBoundDir(dbRef.current, vecSnap as unknown as Array<Record<string, unknown>>);
     setLocalDirStatus(await getLocalDirStatus());
     return { ok: true };
   }, []);
@@ -303,7 +371,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const syncNowToLocalDir = useCallback(async () => {
-    const ok = await writeDatabaseToBoundDir(dbRef.current);
+    const vecSnap = await exportBrowserVectorsSnapshot();
+    const ok = await writeDatabaseToBoundDir(dbRef.current, vecSnap as unknown as Array<Record<string, unknown>>);
     setLocalDirStatus(await getLocalDirStatus());
     return ok ? { ok: true } : { ok: false, error: '目录写入失败，请重新授权' };
   }, []);
@@ -1115,16 +1184,138 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createEvaluationJob = useCallback(
-    (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>) => {
+    (ev: Omit<ModelEvaluationJob, 'id' | 'createdAt'>): ModelEvaluationJob => {
       const created: ModelEvaluationJob = {
         ...ev,
-        id: `eval_${Date.now().toString().slice(-6)}`,
+        id: `eval_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 4)}`,
         createdAt: nowStr(),
       };
       updateDb((prev) => ({
         ...prev,
         evaluations: [created, ...(prev.evaluations || [])],
       }));
+      return created;
+    },
+    [updateDb]
+  );
+
+  const updateEvaluationJob = useCallback(
+    (ev: ModelEvaluationJob) => {
+      updateDb((prev) => {
+        const exists = (prev.evaluations || []).some((item) => item.id === ev.id);
+        return {
+          ...prev,
+          evaluations: exists
+            ? prev.evaluations.map((item) => (item.id === ev.id ? ev : item))
+            : [ev, ...(prev.evaluations || [])],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const saveEvaluationHumanReview = useCallback(
+    async (
+      evalId: string,
+      payload: {
+        caseId: string;
+        verdict: 'pass' | 'fail' | 'needs_fix';
+        preferredModelId?: string;
+        score?: number;
+        correctedAnswer?: string;
+        note?: string;
+      }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (runtimeMode === 'production') {
+        const res = await submitEvaluationHumanReview('production', evalId, payload);
+        if (!res.ok || !res.evaluation) {
+          return { ok: false, error: res.error || '提交人工复核失败' };
+        }
+        updateEvaluationJob(res.evaluation);
+        return { ok: true };
+      }
+
+      const reviewer = currentUser?.name || '管理员';
+      const ts = nowStr();
+      updateDb((prev) => ({
+        ...prev,
+        evaluations: (prev.evaluations || []).map((job) => {
+          if (job.id !== evalId) return job;
+          const nextCases = (job.cases || []).map((c) => {
+            if (c.id !== payload.caseId) return c;
+            const clampedScore =
+              typeof payload.score === 'number' && !Number.isNaN(payload.score)
+                ? Math.max(0, Math.min(100, Math.round(payload.score)))
+                : undefined;
+            return {
+              ...c,
+              passed: payload.verdict === 'pass' ? true : payload.verdict === 'fail' ? false : c.passed,
+              score: clampedScore ?? c.score,
+              sbsWinner: payload.preferredModelId || c.sbsWinner,
+              humanReview: {
+                reviewer,
+                verdict: payload.verdict,
+                preferredModelId: payload.preferredModelId,
+                score: clampedScore,
+                correctedAnswer: payload.correctedAnswer?.trim() || undefined,
+                note: payload.note?.trim() || '',
+                reviewedAt: ts,
+              },
+            };
+          });
+          return aggregateEvaluationJob({ ...job, cases: nextCases });
+        }),
+      }));
+      return { ok: true };
+    },
+    [runtimeMode, currentUser, updateDb, updateEvaluationJob]
+  );
+
+  const reflowEvaluationCaseToDataset = useCallback(
+    (
+      evalId: string,
+      caseId: string,
+      datasetId: string,
+      override?: { output?: string; rejectedOutput?: string; quality?: DatasetSample['quality'] }
+    ): boolean => {
+      const targetJob = (dbRef.current.evaluations || []).find((e) => e.id === evalId);
+      const targetCase = targetJob?.cases.find((c) => c.id === caseId);
+      const targetDs = dbRef.current.datasets.find((d) => d.id === datasetId);
+      if (!targetJob || !targetCase || !targetDs) return false;
+
+      const ts = nowStr();
+      const newSample: DatasetSample = {
+        id: `smp_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 4)}`,
+        sourceTaskId: `${evalId}:${caseId}`,
+        sourceType: 'task',
+        appName: targetJob.name,
+        businessLine: '模型评测回流',
+        input: targetCase.input,
+        output: override?.output?.trim() || targetCase.humanReview?.correctedAnswer || targetCase.expected,
+        rejectedOutput: override?.rejectedOutput?.trim() || targetCase.modelOutput,
+        quality: override?.quality || (targetCase.passed ? 'verified' : 'needs_review'),
+        tags: ['评测难例回流', targetJob.modelId, targetCase.category || 'bad_case'],
+        reviewerNote: targetCase.humanReview?.note || targetCase.judgeSummary,
+        createdAt: ts,
+      };
+
+      updateDb((prev) => ({
+        ...prev,
+        datasets: prev.datasets.map((d) =>
+          d.id === datasetId ? { ...d, samples: [newSample, ...d.samples], updatedAt: ts } : d
+        ),
+        evaluations: (prev.evaluations || []).map((e) =>
+          e.id === evalId
+            ? {
+                ...e,
+                cases: e.cases.map((c) =>
+                  c.id === caseId ? { ...c, reflowedToDatasetId: datasetId } : c
+                ),
+              }
+            : e
+        ),
+      }));
+      return true;
     },
     [updateDb]
   );
@@ -1716,6 +1907,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       hasDemoBundle,
       bootstrapStatus,
       localDirStatus,
+      browserVectorStats,
+      syncBrowserVectorsNow,
       currentUser,
       setCurrentUser,
       completeAuthSession,
@@ -1770,6 +1963,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       mountDeploymentToChannel,
       deleteDeployment,
       createEvaluationJob,
+      updateEvaluationJob,
+      saveEvaluationHumanReview,
+      reflowEvaluationCaseToDataset,
       deleteEvaluationJob,
       refreshFromServer,
       upsertKnowledgeBase,
@@ -1806,6 +2002,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       hasDemoBundle,
       bootstrapStatus,
       localDirStatus,
+      browserVectorStats,
+      syncBrowserVectorsNow,
       currentUser,
       completeAuthSession,
       refreshBootstrapStatus,
@@ -1859,6 +2057,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       mountDeploymentToChannel,
       deleteDeployment,
       createEvaluationJob,
+      updateEvaluationJob,
+      saveEvaluationHumanReview,
+      reflowEvaluationCaseToDataset,
       deleteEvaluationJob,
       refreshFromServer,
       upsertKnowledgeBase,
