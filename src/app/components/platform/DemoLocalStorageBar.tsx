@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../../store/platformStore';
 import { exportBrowserVectorsSnapshot } from '../../services/demoVectorStore';
+import { BUILTIN_BENCHMARKS } from '../../utils/evaluationEngine';
 
 interface DemoLocalStorageBarProps {
   module: 'knowledge_base' | 'dataset' | 'evaluation';
@@ -47,7 +48,7 @@ export function DemoLocalStorageBar({ module }: DemoLocalStorageBarProps) {
       ? `本地向量引擎：${browserVectorStats.totalVectors} 条 ${browserVectorStats.dimension} 维向量 · ${totalDocs} 篇文档 · 约 ${browserVectorStats.storageKbApprox} KB`
       : module === 'dataset'
         ? `本地数据资产：${db.datasets.length} 个数据集 · ${totalSamples} 条标注样本 · 支持目录 JSONL 自动同步`
-        : `本地评测引擎：${(db.evaluations || []).length} 份评测报告 · 内置 5 套行业基准集 · 支持浏览器离线执行与目录落盘`;
+        : `本地评测引擎：${(db.evaluations || []).length} 份评测报告 · 内置 ${BUILTIN_BENCHMARKS.length} 套全模态行业基准集 · 支持浏览器离线执行与目录落盘`;
 
   const handleBindDirectory = async () => {
     setBusy(true);

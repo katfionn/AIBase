@@ -19,6 +19,8 @@ import type {
   ModelTrainingJob,
   ModelDeployment,
   ModelEvaluationJob,
+  EvaluationEvaluatorTemplate,
+  EvalLaunchIntent,
   KnowledgeBase,
   KnowledgeChunk,
   KnowledgeDoc,
@@ -129,14 +131,19 @@ interface PlatformContextValue {
   saveEvaluationHumanReview: (
     evalId: string,
     payload: {
-      caseId: string;
-      verdict: 'pass' | 'fail' | 'needs_fix';
+      caseId?: string;
+      verdict?: 'pass' | 'fail' | 'needs_fix';
       preferredModelId?: string;
+      gsbVerdict?: 'better' | 'same' | 'worse';
+      blindVoted?: boolean;
+      defectTags?: string[];
       score?: number;
       correctedAnswer?: string;
       note?: string;
+      revealBlind?: boolean;
     }
   ) => Promise<{ ok: boolean; error?: string }>;
+  revealBlindEvaluation: (evalId: string) => Promise<{ ok: boolean; error?: string }>;
   reflowEvaluationCaseToDataset: (
     evalId: string,
     caseId: string,
@@ -144,6 +151,13 @@ interface PlatformContextValue {
     override?: { output?: string; rejectedOutput?: string; quality?: DatasetSample['quality'] }
   ) => boolean;
   deleteEvaluationJob: (id: string) => void;
+  upsertEvaluator: (
+    ev: Omit<EvaluationEvaluatorTemplate, 'id' | 'updatedAt'> & { id?: string }
+  ) => EvaluationEvaluatorTemplate;
+  deleteEvaluator: (id: string) => void;
+  pendingEvalLaunch: EvalLaunchIntent | null;
+  launchEvaluationWithIntent: (intent: EvalLaunchIntent) => void;
+  consumeEvalLaunchIntent: () => EvalLaunchIntent | null;
   refreshFromServer: () => Promise<void>;
   upsertKnowledgeBase: (kb: Omit<KnowledgeBase, 'id' | 'updatedAt' | 'docs'> & { id?: string; docs?: KnowledgeDoc[] }) => void;
   deleteKnowledgeBase: (id: string) => void;
@@ -203,6 +217,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     indexedDbReady: false,
   });
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [pendingEvalLaunch, setPendingEvalLaunch] = useState<EvalLaunchIntent | null>(null);
+  const pendingEvalLaunchRef = useRef<EvalLaunchIntent | null>(null);
+  pendingEvalLaunchRef.current = pendingEvalLaunch;
 
   useEffect(() => {
     let active = true;
@@ -1218,12 +1235,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     async (
       evalId: string,
       payload: {
-        caseId: string;
-        verdict: 'pass' | 'fail' | 'needs_fix';
+        caseId?: string;
+        verdict?: 'pass' | 'fail' | 'needs_fix';
         preferredModelId?: string;
+        gsbVerdict?: 'better' | 'same' | 'worse';
+        blindVoted?: boolean;
+        defectTags?: string[];
         score?: number;
         correctedAnswer?: string;
         note?: string;
+        revealBlind?: boolean;
       }
     ): Promise<{ ok: boolean; error?: string }> => {
       if (runtimeMode === 'production') {
@@ -1241,34 +1262,51 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         evaluations: (prev.evaluations || []).map((job) => {
           if (job.id !== evalId) return job;
-          const nextCases = (job.cases || []).map((c) => {
-            if (c.id !== payload.caseId) return c;
-            const clampedScore =
-              typeof payload.score === 'number' && !Number.isNaN(payload.score)
-                ? Math.max(0, Math.min(100, Math.round(payload.score)))
-                : undefined;
-            return {
-              ...c,
-              passed: payload.verdict === 'pass' ? true : payload.verdict === 'fail' ? false : c.passed,
-              score: clampedScore ?? c.score,
-              sbsWinner: payload.preferredModelId || c.sbsWinner,
-              humanReview: {
-                reviewer,
-                verdict: payload.verdict,
-                preferredModelId: payload.preferredModelId,
-                score: clampedScore,
-                correctedAnswer: payload.correctedAnswer?.trim() || undefined,
-                note: payload.note?.trim() || '',
-                reviewedAt: ts,
-              },
-            };
+          const nextCases = payload.caseId
+            ? (job.cases || []).map((c) => {
+                if (c.id !== payload.caseId) return c;
+                const clampedScore =
+                  typeof payload.score === 'number' && !Number.isNaN(payload.score)
+                    ? Math.max(0, Math.min(100, Math.round(payload.score)))
+                    : undefined;
+                const verdict = payload.verdict || c.humanReview?.verdict || 'pass';
+                return {
+                  ...c,
+                  passed: verdict === 'pass' ? true : verdict === 'fail' ? false : c.passed,
+                  score: clampedScore ?? c.score,
+                  sbsWinner: payload.preferredModelId || c.sbsWinner,
+                  humanReview: {
+                    reviewer,
+                    verdict,
+                    preferredModelId: payload.preferredModelId,
+                    gsbVerdict: payload.gsbVerdict,
+                    blindVoted: payload.blindVoted,
+                    defectTags: payload.defectTags,
+                    score: clampedScore,
+                    correctedAnswer: payload.correctedAnswer?.trim() || undefined,
+                    note: payload.note?.trim() || '',
+                    reviewedAt: ts,
+                  },
+                };
+              })
+            : job.cases;
+          return aggregateEvaluationJob({
+            ...job,
+            blindRevealed: payload.revealBlind === true ? true : job.blindRevealed,
+            cases: nextCases,
           });
-          return aggregateEvaluationJob({ ...job, cases: nextCases });
         }),
       }));
       return { ok: true };
     },
     [runtimeMode, currentUser, updateDb, updateEvaluationJob]
+  );
+
+  const revealBlindEvaluation = useCallback(
+    async (evalId: string): Promise<{ ok: boolean; error?: string }> => {
+      return saveEvaluationHumanReview(evalId, { revealBlind: true });
+    },
+    [saveEvaluationHumanReview]
   );
 
   const reflowEvaluationCaseToDataset = useCallback(
@@ -1284,6 +1322,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (!targetJob || !targetCase || !targetDs) return false;
 
       const ts = nowStr();
+      const primaryOutput = targetCase.modelOutputs?.[targetJob.modelId];
       const newSample: DatasetSample = {
         id: `smp_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 4)}`,
         sourceTaskId: `${evalId}:${caseId}`,
@@ -1291,10 +1330,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         appName: targetJob.name,
         businessLine: '模型评测回流',
         input: targetCase.input,
+        inputMediaUrl: targetCase.inputMediaUrl,
+        inputMediaType: targetCase.inputMediaType,
         output: override?.output?.trim() || targetCase.humanReview?.correctedAnswer || targetCase.expected,
+        expectedMediaUrl: targetCase.expectedMediaUrl || primaryOutput?.outputMediaUrl,
+        expectedMediaType: targetCase.expectedMediaType || primaryOutput?.outputMediaType,
+        retrievalCandidates: targetCase.retrievalCandidates,
+        defectTags: targetCase.humanReview?.defectTags,
         rejectedOutput: override?.rejectedOutput?.trim() || targetCase.modelOutput,
         quality: override?.quality || (targetCase.passed ? 'verified' : 'needs_review'),
-        tags: ['评测难例回流', targetJob.modelId, targetCase.category || 'bad_case'],
+        tags: [
+          '评测难例回流',
+          targetJob.modality || 'text',
+          targetJob.modelId,
+          targetCase.category || 'bad_case',
+          ...(targetCase.humanReview?.defectTags || []).slice(0, 2),
+        ],
         reviewerNote: targetCase.humanReview?.note || targetCase.judgeSummary,
         createdAt: ts,
       };
@@ -1329,6 +1380,49 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     },
     [updateDb]
   );
+
+  const upsertEvaluator = useCallback(
+    (ev: Omit<EvaluationEvaluatorTemplate, 'id' | 'updatedAt'> & { id?: string }): EvaluationEvaluatorTemplate => {
+      const ts = nowStr();
+      const saved: EvaluationEvaluatorTemplate = {
+        ...ev,
+        id: ev.id || `ev_tpl_${Date.now().toString().slice(-6)}`,
+        updatedAt: ts,
+      };
+      updateDb((prev) => {
+        const list = prev.evaluators || [];
+        const exists = list.some((item) => item.id === saved.id);
+        return {
+          ...prev,
+          evaluators: exists ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list],
+        };
+      });
+      return saved;
+    },
+    [updateDb]
+  );
+
+  const deleteEvaluator = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        evaluators: (prev.evaluators || []).filter((item) => item.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const launchEvaluationWithIntent = useCallback((intent: EvalLaunchIntent) => {
+    pendingEvalLaunchRef.current = intent;
+    setPendingEvalLaunch(intent);
+  }, []);
+
+  const consumeEvalLaunchIntent = useCallback((): EvalLaunchIntent | null => {
+    const current = pendingEvalLaunchRef.current;
+    pendingEvalLaunchRef.current = null;
+    setPendingEvalLaunch(null);
+    return current;
+  }, []);
 
   const refreshFromServer = useCallback(async () => {
     const loaded = await fetchDatabase(runtimeMode);
@@ -1965,8 +2059,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       createEvaluationJob,
       updateEvaluationJob,
       saveEvaluationHumanReview,
+      revealBlindEvaluation,
       reflowEvaluationCaseToDataset,
       deleteEvaluationJob,
+      upsertEvaluator,
+      deleteEvaluator,
+      pendingEvalLaunch,
+      launchEvaluationWithIntent,
+      consumeEvalLaunchIntent,
       refreshFromServer,
       upsertKnowledgeBase,
       deleteKnowledgeBase,
@@ -2059,8 +2159,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       createEvaluationJob,
       updateEvaluationJob,
       saveEvaluationHumanReview,
+      revealBlindEvaluation,
       reflowEvaluationCaseToDataset,
       deleteEvaluationJob,
+      upsertEvaluator,
+      deleteEvaluator,
+      pendingEvalLaunch,
+      launchEvaluationWithIntent,
+      consumeEvalLaunchIntent,
       refreshFromServer,
       upsertKnowledgeBase,
       deleteKnowledgeBase,

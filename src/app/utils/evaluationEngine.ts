@@ -1,29 +1,83 @@
 import {
   evaluateGuardrailRules,
+  type EvalAudioSubtask,
   type EvalMetricWeight,
+  type EvalModalityMetrics,
   type EvalModelOutput,
   type EvalModelSummary,
   type EvalRuleCheckResult,
   type EvalRuleConfig,
+  type EvaluationMediaType,
+  type EvaluationModality,
   type GuardrailRule,
   type ModelEvaluationCase,
   type ModelEvaluationJob,
+  type RetrievalCandidateDoc,
 } from '../types/platform.ts';
+import {
+  ALL_EVALUATION_MODALITIES,
+  BUILTIN_EVALUATORS,
+  MODALITY_META,
+  MULTIMODAL_BUILTIN_BENCHMARKS,
+  buildBlindOrder,
+  compareEvaluationRuns,
+  computeCerAndWer,
+  computeEloRatings,
+  computeRetrievalMetrics,
+  inferModalityFromModel,
+  modelMatchesModality,
+  resolveEvalAssetUrl,
+  runLocalMultimodalDemoCases,
+  sanitizeMediaUrl,
+} from './multimodalEvaluation.ts';
+
+export {
+  ALL_EVALUATION_MODALITIES,
+  BUILTIN_EVALUATORS,
+  MODALITY_META,
+  buildBlindOrder,
+  compareEvaluationRuns,
+  computeCerAndWer,
+  computeEloRatings,
+  computeRetrievalMetrics,
+  inferModalityFromModel,
+  modelMatchesModality,
+  resolveEvalAssetUrl,
+  sanitizeMediaUrl,
+};
 
 export interface BuiltinBenchmarkSample {
   id: string;
   category: string;
   systemPrompt?: string;
   input: string;
+  inputMediaUrl?: string;
+  inputMediaType?: EvaluationMediaType;
   expected: string;
+  expectedMediaUrl?: string;
+  expectedMediaType?: EvaluationMediaType;
+  retrievalCandidates?: RetrievalCandidateDoc[];
   ruleConfig?: EvalRuleConfig;
 }
 
 export interface BuiltinBenchmarkSuite {
   id: string;
   name: string;
+  modality?: EvaluationModality;
+  audioSubtask?: EvalAudioSubtask;
   shortTag: string;
-  domain: '综合理解' | '逻辑数学' | '代码与结构化' | '安全合规' | 'RAG 忠实度';
+  domain:
+    | '综合理解'
+    | '逻辑数学'
+    | '代码与结构化'
+    | '安全合规'
+    | 'RAG 忠实度'
+    | '视觉理解'
+    | '图像生成'
+    | '语音合成 TTS'
+    | '语音识别 ASR'
+    | '视频生成'
+    | '向量检索/重排';
   description: string;
   recommendedEvaluator: 'rule' | 'llm_judge' | 'hybrid';
   defaultRuleConfig: EvalRuleConfig;
@@ -222,6 +276,22 @@ export const BUILTIN_BENCHMARKS: BuiltinBenchmarkSuite[] = [
       },
     ],
   },
+  ...MULTIMODAL_BUILTIN_BENCHMARKS.map((m): BuiltinBenchmarkSuite => ({
+    id: m.id,
+    name: m.name,
+    modality: m.modality,
+    audioSubtask: m.audioSubtask,
+    shortTag: m.sourceLabel,
+    domain: m.category as BuiltinBenchmarkSuite['domain'],
+    description: m.description,
+    recommendedEvaluator: m.modality === 'retrieval' || m.audioSubtask === 'asr' ? 'rule' : 'hybrid',
+    defaultRuleConfig: {
+      passThreshold: 80,
+      ...(m.audioSubtask === 'asr' ? { maxCer: 0.08 } : {}),
+      ...(m.modality === 'retrieval' ? { minRecallAtK: 0.75 } : {}),
+    },
+    samples: m.samples,
+  })),
 ];
 
 export function findBuiltinBenchmark(id: string): BuiltinBenchmarkSuite | undefined {
@@ -673,10 +743,45 @@ export function aggregateEvaluationJob(job: ModelEvaluationJob): ModelEvaluation
     const n = Math.max(1, outputs.length);
     const avg = (fn: (o: EvalModelOutput) => number) =>
       Number((outputs.reduce((s, o) => s + fn(o), 0) / n).toFixed(1));
+    const avgOpt = (fn: (o: EvalModelOutput) => number | undefined, digits = 3): number | undefined => {
+      const vals = outputs.map(fn).filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+      if (vals.length === 0) return undefined;
+      return Number((vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(digits));
+    };
     const latencies = outputs.filter((o) => !o.error && o.latencyMs > 0).map((o) => o.latencyMs);
     const avgLat = latencies.length > 0 ? Math.round(latencies.reduce((s, v) => s + v, 0) / latencies.length) : 0;
     const totalTokens = outputs.reduce((s, o) => s + o.promptTokens + o.completionTokens, 0);
     const estimatedCostUsd = Number(outputs.reduce((s, o) => s + o.estimatedCostUsd, 0).toFixed(5));
+
+    const defectCounts: Record<string, number> = {};
+    for (const o of outputs) {
+      for (const tag of o.defectTags || []) {
+        defectCounts[tag] = (defectCounts[tag] || 0) + 1;
+      }
+    }
+    for (const c of cases) {
+      if (mid === job.modelId && c.humanReview?.defectTags?.length) {
+        for (const tag of c.humanReview.defectTags) {
+          defectCounts[tag] = (defectCounts[tag] || 0) + 1;
+        }
+      }
+    }
+
+    const modalityMetricsAvg: EvalModalityMetrics = {
+      cer: avgOpt((o) => o.modalityMetrics?.cer, 4),
+      wer: avgOpt((o) => o.modalityMetrics?.wer, 4),
+      mos: avgOpt((o) => o.modalityMetrics?.mos, 2),
+      rtf: avgOpt((o) => o.modalityMetrics?.rtf, 2),
+      geckoCoverage: avgOpt((o) => o.modalityMetrics?.geckoCoverage, 1),
+      aestheticScore: avgOpt((o) => o.modalityMetrics?.aestheticScore, 1),
+      temporalConsistency: avgOpt((o) => o.modalityMetrics?.temporalConsistency, 1),
+      motionQuality: avgOpt((o) => o.modalityMetrics?.motionQuality, 1),
+      recallAtK: avgOpt((o) => o.modalityMetrics?.recallAtK, 4),
+      mrr: avgOpt((o) => o.modalityMetrics?.mrr, 4),
+      ndcgAtK: avgOpt((o) => o.modalityMetrics?.ndcgAtK, 4),
+      precisionAt1: avgOpt((o) => o.modalityMetrics?.precisionAt1, 4),
+    };
+    const hasModalityMetrics = Object.values(modalityMetricsAvg).some((v) => v !== undefined);
 
     return {
       modelId: mid,
@@ -688,6 +793,8 @@ export function aggregateEvaluationJob(job: ModelEvaluationJob): ModelEvaluation
         coherence: avg((o) => o.dimensionScores.coherence),
         safety: avg((o) => o.dimensionScores.safety),
       },
+      modalityMetricsAvg: hasModalityMetrics ? modalityMetricsAvg : undefined,
+      defectCounts: Object.keys(defectCounts).length > 0 ? defectCounts : undefined,
       avgLatencyMs: avgLat,
       p95LatencyMs: calcPercentile(latencies, 95),
       avgTtftMs: Math.round(avg((o) => o.ttftMs)),
@@ -704,8 +811,9 @@ export function aggregateEvaluationJob(job: ModelEvaluationJob): ModelEvaluation
   const primary = summaries[0];
   const baseline = job.baselineModelId ? summaries.find((s) => s.modelId === job.baselineModelId) : summaries[1];
 
-  return {
+  const aggregated: ModelEvaluationJob = {
     ...job,
+    modality: job.modality || 'text',
     targetModelIds: modelIds,
     modelId: modelIds[0] || job.modelId,
     baselineModelId: modelIds.length >= 2 ? job.baselineModelId || modelIds[1] : undefined,
@@ -723,13 +831,24 @@ export function aggregateEvaluationJob(job: ModelEvaluationJob): ModelEvaluation
     baselineAccuracyScore: baseline ? baseline.overallScore : job.baselineAccuracyScore,
     modelSummaries: summaries,
   };
+
+  // 计算当前任务内局部 Elo 分
+  const localElo = computeEloRatings([aggregated]);
+  aggregated.modelSummaries = summaries.map((s) => ({
+    ...s,
+    eloRating: localElo[s.modelId] ?? 1200,
+  }));
+
+  return aggregated;
 }
 
 export interface ModelLeaderboardRow {
   modelId: string;
+  modalities: EvaluationModality[];
   evalCount: number;
   sampleCount: number;
   overallScore: number;
+  eloRating: number;
   accuracy: number;
   instruction: number;
   coherence: number;
@@ -742,15 +861,22 @@ export interface ModelLeaderboardRow {
   totalWins: number;
   totalMatches: number;
   costPer1kTokensUsd: number;
+  avgCostPerEvalUsd: number;
+  modalityMetricsAvg?: EvalModalityMetrics;
 }
 
 /**
- * 聚合跨任务模型排行榜（供「模型排行榜」标签页与雷达图使用）
+ * 聚合跨任务全模态模型排行榜（支持按模态切换 + 真实 Elo 竞技场评分）
  */
-export function buildModelLeaderboard(evaluations: ModelEvaluationJob[]): ModelLeaderboardRow[] {
+export function buildModelLeaderboard(
+  evaluations: ModelEvaluationJob[],
+  modalityFilter: EvaluationModality | 'all' = 'all'
+): ModelLeaderboardRow[] {
+  const eloMap = computeEloRatings(evaluations, modalityFilter);
   const buckets = new Map<
     string,
     {
+      modalities: Set<EvaluationModality>;
       evalCount: number;
       sampleCount: number;
       scoreSum: number;
@@ -766,14 +892,26 @@ export function buildModelLeaderboard(evaluations: ModelEvaluationJob[]): ModelL
       matches: number;
       tokens: number;
       costUsd: number;
+      cerList: number[];
+      mosList: number[];
+      rtfList: number[];
+      recallList: number[];
+      ndcgList: number[];
+      mrrList: number[];
+      geckoList: number[];
+      temporalList: number[];
     }
   >();
 
   for (const rawEv of evaluations) {
     if (rawEv.status !== 'completed') continue;
+    const evModality: EvaluationModality = rawEv.modality || 'text';
+    if (modalityFilter !== 'all' && evModality !== modalityFilter) continue;
+
     const ev = rawEv.modelSummaries && rawEv.modelSummaries.length > 0 ? rawEv : aggregateEvaluationJob(rawEv);
     for (const sum of ev.modelSummaries || []) {
       const b = buckets.get(sum.modelId) || {
+        modalities: new Set<EvaluationModality>(),
         evalCount: 0,
         sampleCount: 0,
         scoreSum: 0,
@@ -789,7 +927,16 @@ export function buildModelLeaderboard(evaluations: ModelEvaluationJob[]): ModelL
         matches: 0,
         tokens: 0,
         costUsd: 0,
+        cerList: [],
+        mosList: [],
+        rtfList: [],
+        recallList: [],
+        ndcgList: [],
+        mrrList: [],
+        geckoList: [],
+        temporalList: [],
       };
+      b.modalities.add(evModality);
       b.evalCount += 1;
       b.sampleCount += ev.totalSamples || ev.cases.length;
       b.scoreSum += sum.overallScore;
@@ -805,30 +952,61 @@ export function buildModelLeaderboard(evaluations: ModelEvaluationJob[]): ModelL
       b.matches += sum.winCount + sum.tieCount + sum.lossCount;
       b.tokens += sum.totalTokens;
       b.costUsd += sum.estimatedCostUsd;
+      const mm = sum.modalityMetricsAvg;
+      if (mm) {
+        if (typeof mm.cer === 'number') b.cerList.push(mm.cer);
+        if (typeof mm.mos === 'number') b.mosList.push(mm.mos);
+        if (typeof mm.rtf === 'number') b.rtfList.push(mm.rtf);
+        if (typeof mm.recallAtK === 'number') b.recallList.push(mm.recallAtK);
+        if (typeof mm.ndcgAtK === 'number') b.ndcgList.push(mm.ndcgAtK);
+        if (typeof mm.mrr === 'number') b.mrrList.push(mm.mrr);
+        if (typeof mm.geckoCoverage === 'number') b.geckoList.push(mm.geckoCoverage);
+        if (typeof mm.temporalConsistency === 'number') b.temporalList.push(mm.temporalConsistency);
+      }
       buckets.set(sum.modelId, b);
     }
   }
 
+  const mean = (arr: number[], digits = 3) =>
+    arr.length ? Number((arr.reduce((s, v) => s + v, 0) / arr.length).toFixed(digits)) : undefined;
+
   return Array.from(buckets.entries())
-    .map(([modelId, b]) => ({
-      modelId,
-      evalCount: b.evalCount,
-      sampleCount: b.sampleCount,
-      overallScore: Number((b.scoreSum / b.evalCount).toFixed(1)),
-      accuracy: Number((b.accSum / b.evalCount).toFixed(1)),
-      instruction: Number((b.instSum / b.evalCount).toFixed(1)),
-      coherence: Number((b.cohSum / b.evalCount).toFixed(1)),
-      safety: Number((b.safeSum / b.evalCount).toFixed(1)),
-      passRate: Number((b.passSum / b.evalCount).toFixed(1)),
-      avgLatencyMs: Math.round(b.latSum / b.evalCount),
-      p95LatencyMs: Math.round(b.p95Max),
-      avgTps: Number((b.tpsSum / b.evalCount).toFixed(1)),
-      winRate: b.matches > 0 ? Number(((b.wins / b.matches) * 100).toFixed(1)) : 0,
-      totalWins: b.wins,
-      totalMatches: b.matches,
-      costPer1kTokensUsd: b.tokens > 0 ? Number(((b.costUsd / b.tokens) * 1000).toFixed(4)) : 0,
-    }))
-    .sort((a, b) => b.overallScore - a.overallScore);
+    .map(([modelId, b]) => {
+      const mmAvg: EvalModalityMetrics = {
+        cer: mean(b.cerList, 4),
+        mos: mean(b.mosList, 2),
+        rtf: mean(b.rtfList, 2),
+        recallAtK: mean(b.recallList, 4),
+        ndcgAtK: mean(b.ndcgList, 4),
+        mrr: mean(b.mrrList, 4),
+        geckoCoverage: mean(b.geckoList, 1),
+        temporalConsistency: mean(b.temporalList, 1),
+      };
+      const hasMm = Object.values(mmAvg).some((v) => v !== undefined);
+      return {
+        modelId,
+        modalities: Array.from(b.modalities),
+        evalCount: b.evalCount,
+        sampleCount: b.sampleCount,
+        overallScore: Number((b.scoreSum / b.evalCount).toFixed(1)),
+        eloRating: eloMap[modelId] ?? 1200,
+        accuracy: Number((b.accSum / b.evalCount).toFixed(1)),
+        instruction: Number((b.instSum / b.evalCount).toFixed(1)),
+        coherence: Number((b.cohSum / b.evalCount).toFixed(1)),
+        safety: Number((b.safeSum / b.evalCount).toFixed(1)),
+        passRate: Number((b.passSum / b.evalCount).toFixed(1)),
+        avgLatencyMs: Math.round(b.latSum / b.evalCount),
+        p95LatencyMs: Math.round(b.p95Max),
+        avgTps: Number((b.tpsSum / b.evalCount).toFixed(1)),
+        winRate: b.matches > 0 ? Number(((b.wins / b.matches) * 100).toFixed(1)) : 0,
+        totalWins: b.wins,
+        totalMatches: b.matches,
+        costPer1kTokensUsd: b.tokens > 0 ? Number(((b.costUsd / b.tokens) * 1000).toFixed(4)) : 0,
+        avgCostPerEvalUsd: Number((b.costUsd / b.evalCount).toFixed(4)),
+        modalityMetricsAvg: hasMm ? mmAvg : undefined,
+      };
+    })
+    .sort((a, b) => b.overallScore - a.overallScore || b.eloRating - a.eloRating);
 }
 
 /**
@@ -963,14 +1141,53 @@ export function exportEvaluationToCsv(rawJob: ModelEvaluationJob): string {
  */
 export function runLocalDemoEvaluation(params: {
   job: ModelEvaluationJob;
-  samples: Array<{ id: string; category?: string; systemPrompt?: string; input: string; expected: string; ruleConfig?: EvalRuleConfig }>;
+  samples: Array<{
+    id: string;
+    category?: string;
+    systemPrompt?: string;
+    input: string;
+    inputMediaUrl?: string;
+    inputMediaType?: EvaluationMediaType;
+    expected: string;
+    expectedMediaUrl?: string;
+    expectedMediaType?: EvaluationMediaType;
+    retrievalCandidates?: RetrievalCandidateDoc[];
+    ruleConfig?: EvalRuleConfig;
+  }>;
   guardrailRules: GuardrailRule[];
 }): ModelEvaluationJob {
   const { job, samples, guardrailRules } = params;
+  const modality: EvaluationModality = job.modality || 'text';
   const targetModels =
     job.targetModelIds && job.targetModelIds.length > 0
       ? job.targetModelIds
       : [job.modelId, ...(job.baselineModelId ? [job.baselineModelId] : [])];
+
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const completedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+  if (modality !== 'text') {
+    const mmCases = runLocalMultimodalDemoCases({
+      modality,
+      audioSubtask: job.audioSubtask,
+      targetModelIds: targetModels,
+      samples,
+      guardrailRules,
+      globalRuleConfig: job.ruleConfig,
+      topK: job.modalityParams?.topK || 3,
+      judgeModelId: job.judgeModelId,
+      blindModeEnabled: job.blindModeEnabled,
+    });
+    return aggregateEvaluationJob({
+      ...job,
+      modality,
+      status: 'completed',
+      progress: { completed: mmCases.length, total: mmCases.length },
+      completedAt,
+      cases: mmCases,
+    });
+  }
 
   const hashNum = (s: string) => {
     let h = 0;
@@ -1035,7 +1252,6 @@ export function runLocalDemoEvaluation(params: {
         guardrailRules,
       });
 
-      // 按权重重算最终总分
       const weightedScore = computeWeightedScore(evalRes.dimensionScores, job.metricWeights);
       const passed = evalRes.passed && weightedScore >= (mergedRule.passThreshold ?? 75);
 
@@ -1106,17 +1322,15 @@ export function runLocalDemoEvaluation(params: {
       score: primaryOut.score,
       latencyMs: primaryOut.latencyMs,
       modelOutputs,
+      blindOrder: buildBlindOrder(targetModels, `${sample.id}:${sIdx}`),
       sbsWinner,
       judgeSummary,
     };
   });
 
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const completedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-
   return aggregateEvaluationJob({
     ...job,
+    modality: 'text',
     status: 'completed',
     progress: { completed: cases.length, total: cases.length },
     completedAt,

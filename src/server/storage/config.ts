@@ -69,6 +69,7 @@ export type EntityCollectionKey =
   | 'deployments'
   | 'trainingJobs'
   | 'evaluations'
+  | 'evaluators'
   | 'knowledgeBases'
   | 'datasets'
   | 'notifications'
@@ -234,6 +235,15 @@ export const ENTITY_TABLE_SPECS: readonly EntityTableSpec[] = [
     getTag: (r) => str(r.modelId),
     getStatus: (r) => str(r.status, 'running'),
     getTimestamp: (r) => str(r.createdAt),
+  },
+  {
+    key: 'evaluators',
+    tableName: 'aibase_evaluators',
+    domain: 'business',
+    getId: (r, i) => str(r.id, `evtr_${i}`),
+    getTag: (r) => str(r.modality, 'text'),
+    getStatus: (r) => str(r.type, 'hybrid'),
+    getTimestamp: (r) => str(r.updatedAt),
   },
   {
     key: 'knowledgeBases',

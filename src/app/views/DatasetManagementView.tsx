@@ -19,13 +19,23 @@ import {
   Trash2,
   Upload,
   X,
+  ClipboardCheck,
+  Image as ImageIcon,
+  Volume2,
+  Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
-import type { Dataset, DatasetSample, DatasetType } from '../types/platform';
+import type { Dataset, DatasetSample, DatasetType, EvaluationModality } from '../types/platform';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { DemoLocalStorageBar } from '../components/platform/DemoLocalStorageBar';
+import {
+  ALL_EVALUATION_MODALITIES,
+  MODALITY_META,
+  resolveEvalAssetUrl,
+  sanitizeMediaUrl,
+} from '../utils/multimodalEvaluation';
 
 type DatasetSection = 'samples' | 'export' | 'versions' | 'settings';
 type ExportFormat = 'openai_jsonl' | 'alpaca' | 'sharegpt' | 'dpo_jsonl';
@@ -166,6 +176,30 @@ function parseImportedSamples(
         : undefined;
     const sys = typeof obj.system === 'string' ? obj.system : typeof obj.systemPrompt === 'string' ? obj.systemPrompt : undefined;
 
+    const inputMediaUrl =
+      typeof obj.inputMediaUrl === 'string'
+        ? sanitizeMediaUrl(obj.inputMediaUrl)
+        : typeof obj.image === 'string'
+        ? sanitizeMediaUrl(obj.image)
+        : typeof obj.audio === 'string'
+        ? sanitizeMediaUrl(obj.audio)
+        : undefined;
+    const expectedMediaUrl =
+      typeof obj.expectedMediaUrl === 'string'
+        ? sanitizeMediaUrl(obj.expectedMediaUrl)
+        : typeof obj.referenceImage === 'string'
+        ? sanitizeMediaUrl(obj.referenceImage)
+        : undefined;
+    const inputMediaType =
+      obj.inputMediaType === 'image' || obj.inputMediaType === 'audio' || obj.inputMediaType === 'video'
+        ? obj.inputMediaType
+        : typeof obj.audio === 'string'
+        ? 'audio'
+        : inputMediaUrl
+        ? 'image'
+        : undefined;
+    const defectTags = Array.isArray(obj.defectTags) ? obj.defectTags.map(String).filter(Boolean) : undefined;
+
     if (!mergedInput && !output) return null;
     return {
       sourceType: 'import',
@@ -175,6 +209,10 @@ function parseImportedSamples(
       input: mergedInput,
       output,
       rejectedOutput: rejected,
+      inputMediaUrl,
+      inputMediaType,
+      expectedMediaUrl,
+      defectTags,
       quality: defaultQuality,
       tags: Array.isArray(obj.tags) ? obj.tags.map(String) : ['文件导入'],
     };
@@ -270,13 +308,19 @@ function serializeSamples(samples: DatasetSample[], format: ExportFormat): { con
     };
   }
 
-  // Default: openai_jsonl
+  // Default: openai_jsonl (preserves multimodal media & defect metadata when present)
   const lines = samples.map((s) => {
     const messages: Array<{ role: string; content: string }> = [];
     if (s.systemPrompt) messages.push({ role: 'system', content: s.systemPrompt });
     messages.push({ role: 'user', content: s.input });
     messages.push({ role: 'assistant', content: s.output });
-    return JSON.stringify({ messages });
+    const record: Record<string, unknown> = { messages };
+    if (s.inputMediaUrl) record.inputMediaUrl = s.inputMediaUrl;
+    if (s.inputMediaType) record.inputMediaType = s.inputMediaType;
+    if (s.expectedMediaUrl) record.expectedMediaUrl = s.expectedMediaUrl;
+    if (s.defectTags && s.defectTags.length > 0) record.defectTags = s.defectTags;
+    if (s.retrievalCandidates && s.retrievalCandidates.length > 0) record.retrievalCandidates = s.retrievalCandidates;
+    return JSON.stringify(record);
   });
   return {
     content: lines.join('\n'),
@@ -310,6 +354,7 @@ export function DatasetManagementView() {
     batchImportDatasetSamples,
     deleteDatasetSample,
     publishDatasetVersion,
+    launchEvaluationWithIntent,
   } = usePlatform();
 
   // Level 1 directory state
@@ -320,11 +365,13 @@ export function DatasetManagementView() {
   const [createForm, setCreateForm] = useState<{
     name: string;
     type: DatasetType;
+    modality: EvaluationModality;
     format: ExportFormat;
     desc: string;
   }>({
     name: '',
     type: 'sft',
+    modality: 'text',
     format: 'openai_jsonl',
     desc: '',
   });
@@ -348,6 +395,8 @@ export function DatasetManagementView() {
     input: string;
     output: string;
     rejectedOutput: string;
+    inputMediaUrl: string;
+    expectedMediaUrl: string;
     quality: DatasetSample['quality'];
     tagsText: string;
     reviewerNote: string;
@@ -363,6 +412,8 @@ export function DatasetManagementView() {
     input: '',
     output: '',
     rejectedOutput: '',
+    inputMediaUrl: '',
+    expectedMediaUrl: '',
     tagsText: '',
   });
 
@@ -394,11 +445,13 @@ export function DatasetManagementView() {
   const [settingsForm, setSettingsForm] = useState<{
     name: string;
     type: DatasetType;
+    modality: EvaluationModality;
     format: ExportFormat;
     desc: string;
   }>({
     name: '',
     type: 'sft',
+    modality: 'text',
     format: 'openai_jsonl',
     desc: '',
   });
@@ -407,6 +460,18 @@ export function DatasetManagementView() {
     () => db.datasets.find((d) => d.id === activeDatasetId) || null,
     [db.datasets, activeDatasetId]
   );
+
+  const handleLaunchDatasetEval = (ds: Dataset) => {
+    const modality: EvaluationModality = ds.modality || (ds.type === 'multimodal' ? 'image_gen' : 'text');
+    launchEvaluationWithIntent({
+      modality,
+      datasetSource: 'custom_dataset',
+      datasetId: ds.id,
+      name: `${ds.name} 评测`,
+      sourceModule: 'datasets',
+    });
+    toast.success(`已载入数据集「${ds.name}」，跳转至模型评测`);
+  };
 
   const openDatasetWorkspace = (ds: Dataset) => {
     setActiveDatasetId(ds.id);
@@ -422,6 +487,7 @@ export function DatasetManagementView() {
     setSettingsForm({
       name: ds.name,
       type: ds.type,
+      modality: ds.modality || (ds.type === 'multimodal' ? 'image_gen' : 'text'),
       format: ds.format || (ds.type === 'dpo' ? 'dpo_jsonl' : 'openai_jsonl'),
       desc: ds.desc,
     });
@@ -488,6 +554,8 @@ export function DatasetManagementView() {
       input: sample.input,
       output: sample.output,
       rejectedOutput: sample.rejectedOutput || '',
+      inputMediaUrl: sample.inputMediaUrl || '',
+      expectedMediaUrl: sample.expectedMediaUrl || '',
       quality: sample.quality,
       tagsText: (sample.tags || []).join(', '),
       reviewerNote: sample.reviewerNote || '',
@@ -517,6 +585,8 @@ export function DatasetManagementView() {
       input: reviewDraft.input.trim(),
       output: reviewDraft.output.trim(),
       rejectedOutput: reviewDraft.rejectedOutput.trim() || undefined,
+      inputMediaUrl: sanitizeMediaUrl(reviewDraft.inputMediaUrl.trim()) || undefined,
+      expectedMediaUrl: sanitizeMediaUrl(reviewDraft.expectedMediaUrl.trim()) || undefined,
       quality: reviewDraft.quality,
       tags,
       reviewerNote: reviewDraft.reviewerNote.trim() || undefined,
@@ -628,7 +698,7 @@ export function DatasetManagementView() {
           <button
             type="button"
             onClick={() => {
-              setCreateForm({ name: '', type: 'sft', format: 'openai_jsonl', desc: '' });
+              setCreateForm({ name: '', type: 'sft', modality: 'text', format: 'openai_jsonl', desc: '' });
               setCreateOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
@@ -712,21 +782,34 @@ export function DatasetManagementView() {
                             {ds.name}
                           </h3>
                           <div className="text-[11px] text-gray-500 mt-0.5">
-                            {DATASET_TYPE_LABEL[ds.type]} · {latestVer}
+                            {DATASET_TYPE_LABEL[ds.type]} · {MODALITY_META[ds.modality || (ds.type === 'multimodal' ? 'image_gen' : 'text')].shortLabel} · {latestVer}
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteDatasetTarget(ds);
-                        }}
-                        title="删除数据集"
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLaunchDatasetEval(ds);
+                          }}
+                          title="使用此数据集发起评测"
+                          className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <ClipboardCheck className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteDatasetTarget(ds);
+                          }}
+                          title="删除数据集"
+                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <p className="text-xs text-gray-600 mt-3 line-clamp-2 leading-relaxed min-h-[2.25rem]">
@@ -805,7 +888,7 @@ export function DatasetManagementView() {
                     className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">数据集类型</label>
                     <select
@@ -815,6 +898,7 @@ export function DatasetManagementView() {
                         setCreateForm((f) => ({
                           ...f,
                           type: t,
+                          modality: t === 'multimodal' && f.modality === 'text' ? 'vision' : f.modality,
                           format: t === 'dpo' ? 'dpo_jsonl' : 'openai_jsonl',
                         }));
                       }}
@@ -823,6 +907,20 @@ export function DatasetManagementView() {
                       <option value="sft">SFT 指令精调</option>
                       <option value="dpo">DPO 偏好对齐</option>
                       <option value="multimodal">多模态评测</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">适用模态</label>
+                    <select
+                      value={createForm.modality}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, modality: e.target.value as EvaluationModality }))}
+                      className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
+                    >
+                      {ALL_EVALUATION_MODALITIES.map((m) => (
+                        <option key={m} value={m}>
+                          {MODALITY_META[m].label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -868,6 +966,7 @@ export function DatasetManagementView() {
                     upsertDataset({
                       name: createForm.name.trim(),
                       type: createForm.type,
+                      modality: createForm.modality,
                       format: createForm.format,
                       desc: createForm.desc.trim(),
                     });
@@ -945,6 +1044,9 @@ export function DatasetManagementView() {
               <h2 className="text-sm font-semibold text-gray-900 truncate">{activeDataset.name}</h2>
               <span className="text-xs text-gray-400">·</span>
               <span className="text-xs text-gray-600 whitespace-nowrap">{DATASET_TYPE_LABEL[activeDataset.type]}</span>
+              <span className="px-1.5 py-0.5 text-[10px] font-medium rounded border border-slate-200 bg-slate-50 text-slate-600 whitespace-nowrap">
+                {MODALITY_META[activeDataset.modality || (activeDataset.type === 'multimodal' ? 'image_gen' : 'text')].shortLabel}
+              </span>
             </div>
             <div className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
               总样本 {dsStats.total} · 已审通过 {dsStats.passed}（{dsStats.passRate}%）· 待复核 {dsStats.needsReview} · 最新版本 {latestVersionLabel}
@@ -953,6 +1055,14 @@ export function DatasetManagementView() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleLaunchDatasetEval(activeDataset)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg whitespace-nowrap cursor-pointer"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            发起评测
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -978,6 +1088,8 @@ export function DatasetManagementView() {
                 input: '',
                 output: '',
                 rejectedOutput: '',
+                inputMediaUrl: '',
+                expectedMediaUrl: '',
                 tagsText: '',
               });
               setAddSampleOpen(true);
@@ -1225,20 +1337,66 @@ export function DatasetManagementView() {
                               <div className="text-[11px] text-gray-500 truncate max-w-[150px] mt-0.5">{s.appName}</div>
                             </td>
                             <td className="py-3 px-3 align-top">
-                              <div className="text-gray-800 line-clamp-2 leading-relaxed">{s.input}</div>
-                              {s.systemPrompt && (
-                                <div className="text-[11px] text-gray-400 mt-0.5 truncate max-w-[260px]">
-                                  System: {s.systemPrompt}
+                              <div className="flex items-start gap-2.5">
+                                {s.inputMediaUrl && s.inputMediaType !== 'audio' && s.inputMediaType !== 'video' && (
+                                  <img
+                                    src={resolveEvalAssetUrl(s.inputMediaUrl)}
+                                    alt="输入媒体"
+                                    className="w-11 h-11 rounded border border-gray-200 object-cover shrink-0 bg-gray-50"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="text-gray-800 line-clamp-2 leading-relaxed">{s.input}</div>
+                                  {s.systemPrompt && (
+                                    <div className="text-[11px] text-gray-400 mt-0.5 truncate max-w-[260px]">
+                                      System: {s.systemPrompt}
+                                    </div>
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                    {s.inputMediaUrl && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
+                                        {s.inputMediaType === 'audio' ? (
+                                          <Volume2 className="w-2.5 h-2.5" />
+                                        ) : s.inputMediaType === 'video' ? (
+                                          <Video className="w-2.5 h-2.5" />
+                                        ) : (
+                                          <ImageIcon className="w-2.5 h-2.5" />
+                                        )}
+                                        媒体输入
+                                      </span>
+                                    )}
+                                    {s.retrievalCandidates && s.retrievalCandidates.length > 0 && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 tabular-nums">
+                                        候选文档 {s.retrievalCandidates.length} 条
+                                      </span>
+                                    )}
+                                    {s.defectTags && s.defectTags.length > 0 && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">
+                                        缺陷: {s.defectTags.slice(0, 2).join(' / ')}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
-                              )}
+                              </div>
                             </td>
                             <td className="py-3 px-3 align-top">
-                              <div className="text-gray-800 line-clamp-2 leading-relaxed">{s.output}</div>
-                              {s.rejectedOutput && (
-                                <div className="text-[11px] text-rose-600/80 mt-0.5 line-clamp-1">
-                                  负向对照: {s.rejectedOutput}
+                              <div className="flex items-start gap-2.5">
+                                {s.expectedMediaUrl && (
+                                  <img
+                                    src={resolveEvalAssetUrl(s.expectedMediaUrl)}
+                                    alt="期望参考图"
+                                    className="w-11 h-11 rounded border border-gray-200 object-cover shrink-0 bg-gray-50"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="text-gray-800 line-clamp-2 leading-relaxed">{s.output}</div>
+                                  {s.rejectedOutput && (
+                                    <div className="text-[11px] text-rose-600/80 mt-0.5 line-clamp-1">
+                                      负向对照: {s.rejectedOutput}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
+                              </div>
                             </td>
                             <td className="py-3 px-3 align-top whitespace-nowrap">
                               <span className={`inline-flex items-center gap-1.5 font-medium ${qMeta.textClass}`}>
@@ -1577,7 +1735,7 @@ export function DatasetManagementView() {
                     className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">数据集类型</label>
                     <select
@@ -1588,6 +1746,20 @@ export function DatasetManagementView() {
                       <option value="sft">SFT 指令精调</option>
                       <option value="dpo">DPO 偏好对齐</option>
                       <option value="multimodal">多模态评测</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">适用模态</label>
+                    <select
+                      value={settingsForm.modality}
+                      onChange={(e) => setSettingsForm((f) => ({ ...f, modality: e.target.value as EvaluationModality }))}
+                      className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
+                    >
+                      {ALL_EVALUATION_MODALITIES.map((m) => (
+                        <option key={m} value={m}>
+                          {MODALITY_META[m].label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -1625,6 +1797,7 @@ export function DatasetManagementView() {
                         id: activeDataset.id,
                         name: settingsForm.name.trim(),
                         type: settingsForm.type,
+                        modality: settingsForm.modality,
                         format: settingsForm.format,
                         desc: settingsForm.desc.trim(),
                         samples: activeDataset.samples,
@@ -1793,6 +1966,48 @@ export function DatasetManagementView() {
                   className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-blue-500 leading-relaxed"
                 />
               </div>
+
+              {(activeDataset.type === 'multimodal' ||
+                (activeDataset.modality && activeDataset.modality !== 'text') ||
+                reviewDraft.inputMediaUrl ||
+                reviewDraft.expectedMediaUrl) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">输入媒体 URL（图片/音频/视频）</label>
+                    <input
+                      type="text"
+                      value={reviewDraft.inputMediaUrl}
+                      onChange={(e) => setReviewDraft((d) => (d ? { ...d, inputMediaUrl: e.target.value } : d))}
+                      placeholder="/assets/eval/... 或 https://..."
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-200 rounded-lg"
+                    />
+                    {reviewDraft.inputMediaUrl && !reviewDraft.inputMediaUrl.startsWith('data:audio') && (
+                      <img
+                        src={resolveEvalAssetUrl(reviewDraft.inputMediaUrl)}
+                        alt="输入媒体预览"
+                        className="mt-2 h-24 w-full object-cover rounded border border-gray-200 bg-white"
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">期望参考媒体 URL（可选）</label>
+                    <input
+                      type="text"
+                      value={reviewDraft.expectedMediaUrl}
+                      onChange={(e) => setReviewDraft((d) => (d ? { ...d, expectedMediaUrl: e.target.value } : d))}
+                      placeholder="/assets/eval/... 或 https://..."
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-gray-200 rounded-lg"
+                    />
+                    {reviewDraft.expectedMediaUrl && (
+                      <img
+                        src={resolveEvalAssetUrl(reviewDraft.expectedMediaUrl)}
+                        alt="参考媒体预览"
+                        className="mt-2 h-24 w-full object-cover rounded border border-gray-200 bg-white"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
 
               {(activeDataset.type === 'dpo' || reviewDraft.rejectedOutput) && (
                 <div>
@@ -2347,6 +2562,32 @@ export function DatasetManagementView() {
                 </div>
               )}
 
+              {(activeDataset.type === 'multimodal' ||
+                (activeDataset.modality && activeDataset.modality !== 'text')) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">输入媒体 URL（可选）</label>
+                    <input
+                      type="text"
+                      value={newSampleForm.inputMediaUrl}
+                      onChange={(e) => setNewSampleForm((f) => ({ ...f, inputMediaUrl: e.target.value }))}
+                      placeholder="/assets/eval/... 或 https://..."
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-gray-200 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">参考媒体 URL（可选）</label>
+                    <input
+                      type="text"
+                      value={newSampleForm.expectedMediaUrl}
+                      onChange={(e) => setNewSampleForm((f) => ({ ...f, expectedMediaUrl: e.target.value }))}
+                      placeholder="/assets/eval/... 或 https://..."
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-gray-200 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">标签（逗号分隔）</label>
                 <input
@@ -2373,6 +2614,8 @@ export function DatasetManagementView() {
                     toast.error('请填写输入内容和期望输出');
                     return;
                   }
+                  const cleanInputMedia = sanitizeMediaUrl(newSampleForm.inputMediaUrl.trim());
+                  const cleanExpectedMedia = sanitizeMediaUrl(newSampleForm.expectedMediaUrl.trim());
                   addDatasetSample(activeDataset.id, {
                     sourceType: 'manual',
                     businessLine: newSampleForm.businessLine,
@@ -2381,6 +2624,15 @@ export function DatasetManagementView() {
                     input: newSampleForm.input.trim(),
                     output: newSampleForm.output.trim(),
                     rejectedOutput: newSampleForm.rejectedOutput.trim() || undefined,
+                    inputMediaUrl: cleanInputMedia,
+                    inputMediaType: cleanInputMedia
+                      ? activeDataset.modality === 'audio'
+                        ? 'audio'
+                        : activeDataset.modality === 'video_gen'
+                        ? 'video'
+                        : 'image'
+                      : undefined,
+                    expectedMediaUrl: cleanExpectedMedia,
                     quality: newSampleForm.quality,
                     tags: newSampleForm.tagsText
                       .split(/[,，]/)

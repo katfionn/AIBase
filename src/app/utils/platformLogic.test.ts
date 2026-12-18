@@ -46,6 +46,16 @@ import {
   searchVectorEntries,
   VECTOR_DIMENSION,
 } from '../services/demoVectorStore';
+import {
+  BUILTIN_EVALUATORS,
+  compareEvaluationRuns,
+  computeCerAndWer,
+  computeEloRatings,
+  computeRetrievalMetrics,
+  inferModalityFromModel,
+  sanitizeMediaUrl,
+} from './multimodalEvaluation';
+import { createDemoSpeechWavDataUrl } from './demoAudioSynth';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -617,7 +627,7 @@ test('ProductionStorageManager auto-creates SQLite tables, persists domains, and
     assert.equal(report.business.type, 'sqlite');
     assert.equal(report.business.health.ok, true);
     assert.equal(report.business.tables.aibase_business_lines, 1);
-    assert.equal(Object.keys(report.business.tables).length, 19);
+    assert.equal(Object.keys(report.business.tables).length, 20);
     assert.equal(Object.keys(report.logs.tables).length, 4);
     await mgr1.close();
 
@@ -785,6 +795,146 @@ test('demoVectorStore builds 256-dim normalized embeddings and ranks matching Ch
   assert.ok(hits.length >= 1);
   assert.equal(hits[0].docId, kb.docs[0].id);
 });
+
+test('multimodalEvaluation computes CER/WER, IR Recall@K/MRR/NDCG, Elo ratings, and sanitizes media URLs', () => {
+  // 1. CER / WER
+  const exact = computeCerAndWer('AIbase 网关延迟 185ms', 'AIbase 网关延迟 185ms');
+  assert.equal(exact.cer, 0);
+  assert.equal(exact.wer, 0);
+  const noisy = computeCerAndWer('欢迎使用 AIbase 智能平台', '欢迎使用 AIbase 平台');
+  assert.ok(noisy.cer > 0 && noisy.cer < 50);
+
+  // 2. Retrieval metrics (Recall@K, MRR, NDCG@K)
+  const perfectIr = computeRetrievalMetrics(['d1', 'd2', 'd3'], ['d1', 'd2'], 3);
+  assert.equal(perfectIr.recallAtK, 1);
+  assert.equal(perfectIr.mrr, 1);
+  assert.equal(perfectIr.ndcgAtK, 1);
+
+  const partialIr = computeRetrievalMetrics(['d3', 'd1', 'd4'], ['d1', 'd2'], 3);
+  assert.equal(partialIr.recallAtK, 0.5);
+  assert.equal(partialIr.mrr, 0.5);
+  assert.ok(partialIr.ndcgAtK > 0 && partialIr.ndcgAtK < 1);
+
+  // 3. Elo rating calculation
+  const seed = createSeedDatabase();
+  const elo = computeEloRatings(seed.evaluations, 'image_gen');
+  assert.ok(elo['doubao-seedream-3.0'] > 1200);
+  assert.ok(elo['flux-1.1-pro'] < 1200);
+  assert.ok(Math.abs(elo['doubao-seedream-3.0'] + elo['flux-1.1-pro'] - 2400) <= 2);
+
+  // 4. URL sanitization blocks XSS protocols & permits safe assets / https / audio data
+  assert.equal(sanitizeMediaUrl('javascript:alert(1)'), undefined);
+  assert.equal(sanitizeMediaUrl('data:text/html,<script>alert(1)</script>'), undefined);
+  assert.equal(sanitizeMediaUrl('/assets/eval/t2i_arch_museum.jpg'), '/assets/eval/t2i_arch_museum.jpg');
+  assert.equal(sanitizeMediaUrl('https://cdn.example.com/demo.png'), 'https://cdn.example.com/demo.png');
+
+  // 5. Demo WAV audio synthesizer produces valid RIFF/WAVE base64 data URL
+  const wav = createDemoSpeechWavDataUrl({ seedKey: 'unit-test-audio', durationSec: 1.5 });
+  assert.ok(wav.dataUrl.startsWith('data:audio/wav;base64,'));
+  assert.equal(wav.durationSec, 1.5);
+  const wavBytes = Buffer.from(wav.dataUrl.replace('data:audio/wav;base64,', ''), 'base64');
+  assert.equal(wavBytes.slice(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wavBytes.slice(8, 12).toString('ascii'), 'WAVE');
+
+  // 6. Built-in evaluators & modality inference
+  assert.ok(BUILTIN_EVALUATORS.length >= 8);
+  const imgModel = seed.models.find((m) => m.type === '生图模型');
+  assert.ok(imgModel);
+  assert.equal(inferModalityFromModel(imgModel), 'image_gen');
+});
+
+test('runLocalDemoEvaluation executes all 5 new modalities (vision, image_gen, audio, video_gen, retrieval) and Regression Diff Gate', () => {
+  const seed = createSeedDatabase();
+  assert.ok(BUILTIN_BENCHMARKS.length >= 11, 'should ship 11 benchmarks covering all 6 modalities');
+
+  const modalityRuns: Array<{ modality: 'vision' | 'image_gen' | 'audio' | 'video_gen' | 'retrieval'; models: string[] }> = [
+    { modality: 'vision', models: ['gpt-4o', 'claude-3-7-sonnet'] },
+    { modality: 'image_gen', models: ['doubao-seedream-3.0', 'flux-1.1-pro'] },
+    { modality: 'audio', models: ['doubao-seed-audio', 'tts-1-hd'] },
+    { modality: 'video_gen', models: ['kling-v2-master', 'doubao-seedance-1.5'] },
+    { modality: 'retrieval', models: ['bge-m3-reranker', 'text-embedding-3-large'] },
+  ];
+
+  for (const cfg of modalityRuns) {
+    const suite = BUILTIN_BENCHMARKS.find((b) => b.modality === cfg.modality);
+    assert.ok(suite, `benchmark for modality ${cfg.modality} should exist`);
+    const job = runLocalDemoEvaluation({
+      job: {
+        id: `eval_mm_unit_${cfg.modality}`,
+        name: `单元测试 ${cfg.modality}`,
+        modality: cfg.modality,
+        audioSubtask: cfg.modality === 'audio' ? 'tts' : undefined,
+        blindMode: cfg.modality === 'image_gen',
+        blindModeEnabled: cfg.modality === 'image_gen',
+        evalMode: 'arena_ab',
+        evaluatorType: cfg.modality === 'retrieval' ? 'rule' : 'hybrid',
+        datasetSource: 'builtin_benchmark',
+        modelId: cfg.models[0],
+        baselineModelId: cfg.models[1],
+        targetModelIds: cfg.models,
+        datasetId: suite.id,
+        datasetName: suite.name,
+        status: 'running',
+        totalSamples: 0,
+        accuracyScore: 0,
+        instructionScore: 0,
+        safetyPassRate: 100,
+        avgLatencyMs: 0,
+        cases: [],
+        createdAt: '2026-06-09 11:00:00',
+      },
+      samples: suite.samples.map((s) => ({
+        id: s.id,
+        input: s.input,
+        expected: s.expected,
+        category: s.category,
+        inputMediaUrl: s.inputMediaUrl,
+        inputMediaType: s.inputMediaType,
+        expectedMediaUrl: s.expectedMediaUrl,
+        retrievalCandidates: s.retrievalCandidates,
+        ruleConfig: s.ruleConfig,
+      })),
+      guardrailRules: seed.guardrailRules,
+    });
+
+    assert.equal(job.status, 'completed');
+    assert.equal(job.modality, cfg.modality);
+    assert.equal(job.modelSummaries?.length, 2);
+    assert.ok(job.cases.length === suite.samples.length);
+    if (cfg.modality === 'audio') {
+      const firstOut = job.cases[0].modelOutputs?.[cfg.models[0]];
+      assert.ok(firstOut?.outputMediaUrl?.startsWith('data:audio/wav;base64,'));
+    }
+    if (cfg.modality === 'retrieval') {
+      const firstOut = job.cases[0].modelOutputs?.[cfg.models[0]];
+      assert.ok((firstOut?.rankedDocIds?.length || 0) >= 2);
+      assert.ok(typeof firstOut?.modalityMetrics?.mrr === 'number');
+    }
+    if (cfg.modality === 'image_gen') {
+      assert.equal(job.cases[0].blindOrder?.length, 2);
+    }
+  }
+
+  // Modality-filtered leaderboard & Cross-Experiment Diff Gate
+  const imgBoard = buildModelLeaderboard(seed.evaluations, 'image_gen');
+  assert.ok(imgBoard.length >= 2);
+  assert.ok(imgBoard.every((r) => typeof r.eloRating === 'number'));
+
+  const baseEval = seed.evaluations.find((e) => e.id === 'eval_20260609_img');
+  assert.ok(baseEval);
+  const regressedEval = {
+    ...baseEval,
+    id: 'eval_20260609_img_cand',
+    accuracyScore: Math.max(0, baseEval.accuracyScore - 8),
+    passRate: Math.max(0, (baseEval.passRate ?? 100) - 25),
+    cases: baseEval.cases.map((c, idx) => (idx === 0 ? { ...c, score: Math.max(0, c.score - 20), passed: false } : c)),
+  };
+  const diff = compareEvaluationRuns(baseEval, regressedEval);
+  assert.equal(diff.gateStatus, 'regression');
+  assert.ok(diff.regressedCount >= 1);
+  assert.ok(diff.scoreDelta < 0);
+});
+
 
 
 

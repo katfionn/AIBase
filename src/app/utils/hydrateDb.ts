@@ -250,6 +250,12 @@ export function hydratePlatformDatabase(
     return dep;
   });
 
+  // 6. 评估器模板库补全：保留用户自定义评估器并确保旧快照补齐内置多模态评估器模板
+  const hydratedEvaluators =
+    Array.isArray(candidate.evaluators) && candidate.evaluators.length > 0
+      ? candidate.evaluators
+      : seed.evaluators || [];
+
   return {
     ...seed,
     ...candidate,
@@ -264,6 +270,7 @@ export function hydratePlatformDatabase(
     evaluations: Array.isArray(candidate.evaluations)
       ? candidate.evaluations
       : seed.evaluations,
+    evaluators: hydratedEvaluators,
     guardrailRules,
     guardrailLogs: Array.isArray(candidate.guardrailLogs)
       ? candidate.guardrailLogs

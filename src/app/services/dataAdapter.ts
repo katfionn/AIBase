@@ -679,12 +679,16 @@ export async function submitEvaluationHumanReview(
   mode: RuntimeMode,
   evalId: string,
   payload: {
-    caseId: string;
-    verdict: 'pass' | 'fail' | 'needs_fix';
+    caseId?: string;
+    verdict?: 'pass' | 'fail' | 'needs_fix';
     preferredModelId?: string;
+    gsbVerdict?: 'better' | 'same' | 'worse';
+    blindVoted?: boolean;
+    defectTags?: string[];
     score?: number;
     correctedAnswer?: string;
     note?: string;
+    revealBlind?: boolean;
   }
 ): Promise<{ ok: boolean; evaluation?: ModelEvaluationJob; error?: string }> {
   if (mode === 'production') {

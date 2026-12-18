@@ -10,6 +10,7 @@ import {
   Rocket,
   BookmarkPlus,
   Terminal,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -26,6 +27,7 @@ import { usePlatform } from '../../store/platformStore';
 import { runTrainingAction } from '../../services/dataAdapter';
 import type { ModelTrainingJob } from '../../types/platform';
 import { ConfirmModal } from '../platform/ConfirmModal';
+import { inferModalityFromModel } from '../../utils/multimodalEvaluation';
 
 const METHOD_LABEL: Record<ModelTrainingJob['method'], string> = {
   sft_full: '全量微调 SFT',
@@ -56,7 +58,24 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
     registerTrainedModel,
     deleteTrainingJob,
     refreshFromServer,
+    launchEvaluationWithIntent,
   } = usePlatform();
+
+  const handleEvalTrainingJob = (job: ModelTrainingJob) => {
+    const baseModel = db.models.find((m) => m.id === job.baseModelId);
+    const modality = baseModel ? inferModalityFromModel(baseModel) : 'text';
+    const targetIds = Array.from(new Set([job.outputModelId, job.baseModelId].filter(Boolean)));
+    const hasDs = Boolean(job.datasetId && db.datasets.some((d) => d.id === job.datasetId));
+    launchEvaluationWithIntent({
+      modality,
+      targetModelIds: targetIds,
+      datasetSource: hasDs ? 'custom_dataset' : 'builtin_benchmark',
+      datasetId: hasDs ? job.datasetId : undefined,
+      name: `${job.outputModelId} vs ${job.baseModelId} 微调效果对比`,
+      sourceModule: 'training',
+    });
+    toast.success('已预填微调产物与基座模型 A/B 评测');
+  };
   const [actionBusy, setActionBusy] = useState(false);
 
   const jobs = db.trainingJobs || [];
@@ -308,13 +327,22 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                         </button>
                       )}
                       {job.status === 'completed' && (
-                        <button
-                          type="button"
-                          onClick={() => onJumpToDeploy(job.outputModelId, job.id)}
-                          className="text-slate-700 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Rocket size={13} /> 部署
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleEvalTrainingJob(job)}
+                            className="text-indigo-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ClipboardCheck size={13} /> 评测对比
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onJumpToDeploy(job.outputModelId, job.id)}
+                            className="text-slate-700 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Rocket size={13} /> 部署
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -533,6 +561,17 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
               <div className="flex items-center gap-2">
                 {inspectJob.status === 'completed' && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = inspectJob;
+                        setInspectJobId(null);
+                        handleEvalTrainingJob(target);
+                      }}
+                      className="px-3.5 py-1.5 text-xs border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ClipboardCheck size={13} /> 评测微调效果
+                    </button>
                     <button
                       type="button"
                       disabled={Boolean(inspectJob.registeredModelId)}

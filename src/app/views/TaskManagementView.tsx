@@ -12,11 +12,13 @@ import {
   ArrowUpRight,
   Database,
   Bell,
+  ClipboardCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
 import { TASK_ERROR_CODES, type AppType, type DatasetSample, type TaskRecord, type TaskStatus } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
+import { inferModalityFromModel } from '../utils/multimodalEvaluation';
 
 const APP_TYPE_LABEL: Record<AppType, string> = {
   simple: '简单应用',
@@ -26,7 +28,14 @@ const APP_TYPE_LABEL: Record<AppType, string> = {
 };
 
 export function TaskManagementView() {
-  const { db, retryFailedTask, flowTaskToDataset, dispatchTaskAlert, refreshFromServer } = usePlatform();
+  const {
+    db,
+    retryFailedTask,
+    flowTaskToDataset,
+    dispatchTaskAlert,
+    refreshFromServer,
+    launchEvaluationWithIntent,
+  } = usePlatform();
   const [activeTab, setActiveTab] = useState<TaskStatus>('completed');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -814,17 +823,40 @@ export function TaskManagementView() {
 
             <div className="px-6 py-3.5 bg-[#F9FAFB] border-t border-[#E5E7EB] flex items-center justify-end gap-2">
               {detailTask.status !== 'processing' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = detailTask;
-                    setDetailTask(null);
-                    openFlowModal(target);
-                  }}
-                  className="px-3 py-1.5 text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 rounded hover:bg-indigo-100 cursor-pointer"
-                >
-                  回流至数据集
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailTask;
+                      const matchedModel = db.models.find((m) => m.id === target.modelId);
+                      const modality = matchedModel ? inferModalityFromModel(matchedModel) : 'text';
+                      setDetailTask(null);
+                      launchEvaluationWithIntent({
+                        modality,
+                        targetModelIds: target.modelId ? [target.modelId] : undefined,
+                        initialPrompt: target.inputSummary || undefined,
+                        name: `任务 ${target.id} 回归评测`,
+                        sourceModule: 'tasks',
+                      });
+                      toast.success('已携带任务输入跳转至模型评测');
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded hover:bg-blue-100 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    发起评测对比
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailTask;
+                      setDetailTask(null);
+                      openFlowModal(target);
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 rounded hover:bg-indigo-100 cursor-pointer"
+                  >
+                    回流至数据集
+                  </button>
+                </>
               )}
               {detailTask.status === 'failed' && (
                 <>

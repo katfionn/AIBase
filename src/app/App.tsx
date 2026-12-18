@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Toaster } from 'sonner';
 import {
   Briefcase,
@@ -94,7 +94,7 @@ const ROUTE_META: Record<RouteId, { title: string; breadcrumb: string[] }> = {
 };
 
 function WorkspaceShell() {
-  const { loading, runtimeMode, hasDemoBundle, localDirStatus, currentUser, logout } = usePlatform();
+  const { loading, runtimeMode, hasDemoBundle, localDirStatus, currentUser, logout, pendingEvalLaunch } = usePlatform();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -121,6 +121,17 @@ function WorkspaceShell() {
       return [...prev, { id: route, title: ROUTE_META[route].title }];
     });
   };
+
+  useEffect(() => {
+    if (!pendingEvalLaunch || !currentUser) return;
+    setSettingsOpen(false);
+    setExpandedGroups((prev) => ({ ...prev, models: true }));
+    setActiveRoute('model-evaluations');
+    setTabs((prev) => {
+      if (prev.some((t) => t.id === 'model-evaluations')) return prev;
+      return [...prev, { id: 'model-evaluations', title: ROUTE_META['model-evaluations'].title }];
+    });
+  }, [pendingEvalLaunch, currentUser]);
 
   const closeTab = (e: React.MouseEvent, route: RouteId) => {
     e.stopPropagation();

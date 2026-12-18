@@ -10,6 +10,7 @@ import {
   ChevronDown,
   RotateCcw,
   Eye,
+  ClipboardCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
@@ -18,6 +19,7 @@ import { saveChannelSecret, testChannelLatency } from '../services/dataAdapter';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { formatDateTime } from '../utils/formatDate';
+import { inferModalityFromModel } from '../utils/multimodalEvaluation';
 
 const MODEL_TYPES: ModelType[] = ['语言模型', '生图模型', '语音模型', '视频模型', '向量模型'];
 const PROVIDERS = ['自建集群', 'OpenAI', 'Anthropic', '火山引擎', '阿里云', '快手可灵', 'Google', 'DeepSeek', 'OpenRouter', 'One-API 聚合'];
@@ -51,7 +53,19 @@ export function ModelManagementView() {
     deleteChannel,
     adjustChannelPriority,
     updateDb,
+    launchEvaluationWithIntent,
   } = usePlatform();
+
+  const handleLaunchModelEval = (m: ModelConfig) => {
+    const modality = inferModalityFromModel(m);
+    launchEvaluationWithIntent({
+      modality,
+      targetModelIds: [m.id],
+      name: `${m.id} 专项评测`,
+      sourceModule: 'models',
+    });
+    toast.success(`已载入 ${m.id}，跳转至模型评测`);
+  };
 
   const [activeTab, setActiveTab] = useState<'available' | 'config' | 'channel'>('available');
   const [inspectModelId, setInspectModelId] = useState<string | null>(null);
@@ -510,13 +524,22 @@ export function ModelManagementView() {
                         {m.costRule}
                       </td>
                       <td className="px-5 py-3.5 text-xs whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setInspectModelId(m.id)}
-                          className="text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye size={13} /> 调用明细
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchModelEval(m)}
+                            className="text-indigo-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ClipboardCheck size={13} /> 发起评测
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setInspectModelId(m.id)}
+                            className="text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye size={13} /> 调用明细
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -585,17 +608,26 @@ export function ModelManagementView() {
                       </button>
                     </td>
                     <td className="px-5 py-3.5 text-xs space-x-3 whitespace-nowrap">
+                      {m.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => handleLaunchModelEval(m)}
+                          className="text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ClipboardCheck size={14} /> 评测
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditModel(m)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1"
+                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Edit2 size={14} /> 编辑参数
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteModelId(m.id)}
-                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1"
+                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 size={14} /> 删除
                       </button>
@@ -751,13 +783,31 @@ export function ModelManagementView() {
                   共 {inspectModelTasks.length} 条全链路调用记录
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setInspectModelId(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 cursor-pointer"
-              >
-                <X size={16} />
-              </button>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const targetModel = db.models.find((m) => m.id === inspectModelId);
+                  if (!targetModel) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectModelId(null);
+                        handleLaunchModelEval(targetModel);
+                      }}
+                      className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <ClipboardCheck size={13} /> 发起评测
+                    </button>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={() => setInspectModelId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-3 text-xs">
               {inspectModelTasks.length === 0 ? (

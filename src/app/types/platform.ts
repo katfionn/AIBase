@@ -555,6 +555,11 @@ export interface ModelDeployment {
   updatedAt: string;
 }
 
+export type EvaluationModality = 'text' | 'vision' | 'image_gen' | 'audio' | 'video_gen' | 'retrieval';
+export type EvaluationMediaType = 'image' | 'audio' | 'video';
+export type EvalAudioSubtask = 'tts' | 'asr';
+export type EvalGsbVerdict = 'better' | 'same' | 'worse';
+
 export type EvaluationMode = 'single' | 'arena_ab' | 'benchmark';
 export type EvaluationEvaluatorType = 'rule' | 'llm_judge' | 'hybrid' | 'human';
 export type EvaluationDatasetSource = 'custom_dataset' | 'builtin_benchmark';
@@ -573,6 +578,10 @@ export interface EvalRuleConfig {
   maxChars?: number;
   exactMatch?: boolean;
   passThreshold?: number;
+  maxCer?: number;
+  maxCerPct?: number;
+  minRecallAtK?: number;
+  retrievalTopK?: number;
 }
 
 export interface EvalMetricWeight {
@@ -581,9 +590,67 @@ export interface EvalMetricWeight {
   weight: number; // 0-100, sum = 100
 }
 
+export interface EvaluationEvaluatorTemplate {
+  id: string;
+  name: string;
+  description: string;
+  modality: EvaluationModality;
+  type: EvaluationEvaluatorType;
+  isBuiltin?: boolean;
+  rubric?: string;
+  ruleConfig?: EvalRuleConfig;
+  metricWeights?: EvalMetricWeight[];
+  passThreshold: number;
+  updatedAt: string;
+}
+
+export interface EvalModalityMetrics {
+  // Vision (VLM)
+  ocrAccuracy?: number; // 0-100
+  hallucinationRate?: number; // 0-100 (lower is better)
+  // Audio (ASR/TTS)
+  cer?: number; // 0-1 or percentage (lower is better)
+  wer?: number; // 0-1 or percentage (lower is better)
+  mos?: number; // 1.0 - 5.0
+  mosScore?: number; // alias 1.0 - 5.0
+  rtf?: number; // Real-Time Factor (< 1.0 faster than real-time)
+  audioDurationSec?: number;
+  // Image / Video
+  geckoCoverage?: number; // 0-100 prompt element coverage
+  semanticCoverage?: number; // alias 0-100
+  aestheticScore?: number; // 0-100
+  textRenderScore?: number; // 0-100
+  clipScore?: number; // 0-1
+  temporalConsistency?: number; // 0-100 (VBench)
+  motionQuality?: number; // 0-100 (VBench)
+  physicsPlausibility?: number; // 0-100 (VBench)
+  // Retrieval (Embedding / Rerank)
+  recallAtK?: number; // 0-1 or 0-100
+  mrr?: number; // 0-1
+  ndcgAtK?: number; // 0-1 or 0-100
+  precisionAt1?: number; // 0-1 or 0-100
+}
+
+export interface EvalOutputMediaMeta {
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  fps?: number;
+  aspectRatio?: string;
+  mimeType?: string;
+  format?: string;
+  sampleRate?: number;
+}
+
 export interface EvalModelOutput {
   modelId: string;
   output: string;
+  outputMediaUrl?: string;
+  outputMediaType?: EvaluationMediaType;
+  outputMediaMeta?: EvalOutputMediaMeta;
+  retrievedDocIds?: string[];
+  rankedDocIds?: string[];
+  rankedDocScores?: Record<string, number>;
   score: number;
   passed: boolean;
   dimensionScores: {
@@ -592,6 +659,8 @@ export interface EvalModelOutput {
     coherence: number;
     safety: number;
   };
+  modalityMetrics?: EvalModalityMetrics;
+  defectTags?: string[];
   latencyMs: number;
   ttftMs: number;
   promptTokens: number;
@@ -608,6 +677,9 @@ export interface EvalHumanReview {
   score?: number;
   verdict: 'pass' | 'fail' | 'needs_fix';
   preferredModelId?: string; // modelId | 'tie'
+  gsbVerdict?: EvalGsbVerdict;
+  blindVoted?: boolean;
+  defectTags?: string[];
   correctedAnswer?: string;
   note?: string;
   reviewer: string;
@@ -618,12 +690,15 @@ export interface EvalModelSummary {
   modelId: string;
   overallScore: number;
   passRate: number;
+  eloRating?: number;
   dimensionScores: {
     accuracy: number;
     instruction: number;
     coherence: number;
     safety: number;
   };
+  modalityMetricsAvg?: EvalModalityMetrics;
+  defectCounts?: Record<string, number>;
   avgLatencyMs: number;
   p95LatencyMs: number;
   avgTtftMs: number;
@@ -636,33 +711,68 @@ export interface EvalModelSummary {
   failedCount: number;
 }
 
+export interface RetrievalCandidateDoc {
+  id: string;
+  title?: string;
+  text: string;
+  relevant?: boolean;
+  relevanceGrade?: number;
+}
+
 export interface ModelEvaluationCase {
   id: string;
   sampleId?: string;
   category?: string;
   systemPrompt?: string;
   input: string;
+  inputMediaUrl?: string;
+  inputMediaType?: EvaluationMediaType;
   expected: string;
+  expectedMediaUrl?: string;
+  expectedMediaType?: EvaluationMediaType;
+  retrievalCandidates?: RetrievalCandidateDoc[];
   modelOutput: string;
   baselineOutput?: string;
   passed: boolean;
   score: number;
   latencyMs: number;
-  // 多模型明细、规则检查、裁判理由、人工复核与难例回流
+  // 多模型明细、规则检查、裁判理由、盲测乱序、人工复核与难例回流
   modelOutputs?: Record<string, EvalModelOutput>;
+  blindOrder?: string[];
   sbsWinner?: string; // modelId | 'tie'
   judgeSummary?: string;
   humanReview?: EvalHumanReview;
   reflowedToDatasetId?: string;
 }
 
+export interface EvalModalityParams {
+  aspectRatio?: string;
+  resolution?: string;
+  imageSize?: string;
+  durationSec?: number;
+  videoDurationSec?: number;
+  fps?: number;
+  videoFps?: number;
+  voice?: string;
+  audioVoice?: string;
+  topK?: number;
+  retrievalTopK?: number;
+}
+
 export interface ModelEvaluationJob {
   id: string;
   name: string;
   description?: string;
+  modality?: EvaluationModality;
+  audioSubtask?: EvalAudioSubtask;
   evalMode?: EvaluationMode;
   evaluatorType?: EvaluationEvaluatorType;
+  evaluatorTemplateId?: string;
   datasetSource?: EvaluationDatasetSource;
+  blindMode?: boolean;
+  blindModeEnabled?: boolean;
+  blindRevealed?: boolean;
+  modalityParams?: EvalModalityParams;
   modelId: string;
   baselineModelId?: string;
   targetModelIds?: string[];
@@ -695,6 +805,18 @@ export interface ModelEvaluationJob {
   cases: ModelEvaluationCase[];
   createdAt: string;
   completedAt?: string;
+}
+
+export interface EvalLaunchIntent {
+  modality?: EvaluationModality;
+  targetModelIds?: string[];
+  datasetSource?: EvaluationDatasetSource;
+  datasetId?: string;
+  name?: string;
+  initialPrompt?: string;
+  blindModeEnabled?: boolean;
+  fromSource?: 'model' | 'dataset' | 'task' | 'training';
+  sourceModule?: 'models' | 'datasets' | 'tasks' | 'training';
 }
 
 export interface KnowledgeChunk {
@@ -756,8 +878,14 @@ export interface DatasetSample {
   businessLine: string;
   systemPrompt?: string;
   input: string;
+  inputMediaUrl?: string;
+  inputMediaType?: EvaluationMediaType;
   output: string;
+  expectedMediaUrl?: string;
+  expectedMediaType?: EvaluationMediaType;
   rejectedOutput?: string;
+  retrievalCandidates?: RetrievalCandidateDoc[];
+  defectTags?: string[];
   quality: 'gold' | 'verified' | 'needs_review';
   tags?: string[];
   reviewerNote?: string;
@@ -778,6 +906,7 @@ export interface Dataset {
   id: string;
   name: string;
   type: DatasetType;
+  modality?: EvaluationModality;
   desc: string;
   format?: 'openai_jsonl' | 'alpaca' | 'sharegpt' | 'dpo_jsonl';
   samples: DatasetSample[];
@@ -819,6 +948,7 @@ export interface PlatformDatabase {
   trainingJobs: ModelTrainingJob[];
   deployments: ModelDeployment[];
   evaluations: ModelEvaluationJob[];
+  evaluators?: EvaluationEvaluatorTemplate[];
   capabilities: AICapability[];
   presets: PromptPreset[];
   guardrailRules: GuardrailRule[];

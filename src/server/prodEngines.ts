@@ -75,14 +75,21 @@ export interface UpstreamCallFailure {
   upstreamLatencyMs: number;
 }
 
+export type UpstreamChatContent =
+  | string
+  | Array<
+      | { type: 'text'; text: string }
+      | { type: 'image_url'; image_url: { url: string } }
+    >;
+
 /**
- * 生产级真实上游 OpenAI 兼容推理调用（绝不伪造模拟文本）
+ * 生产级真实上游 OpenAI 兼容推理调用（支持纯文本与 Vision 多模态，绝不伪造模拟文本）
  */
 export async function invokeRealUpstreamChat(params: {
   proxyUrl?: string;
   apiKey?: string;
   modelId: string;
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: UpstreamChatContent }>;
   temperature: number;
   maxTokens: number;
   isRegisteredSelfHosted: boolean;
@@ -180,6 +187,547 @@ export async function invokeRealUpstreamChat(params: {
       httpStatus: 502,
       code: 'ERR_UPSTREAM_UNREACHABLE',
       message: `无法连接上游推理服务 ${endpoint}：${err instanceof Error ? err.message : '网络请求超时'}`,
+      upstreamLatencyMs: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
+function validateUpstreamRouteGuard(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  modelId: string;
+  isRegisteredSelfHosted: boolean;
+}): UpstreamCallFailure | null {
+  if (!params.proxyUrl) {
+    return {
+      ok: false,
+      httpStatus: 503,
+      code: 'ERR_NO_UPSTREAM_CHANNEL',
+      message: `模型「${params.modelId}」未绑定任何可用的供应商渠道或自建部署`,
+      upstreamLatencyMs: 0,
+    };
+  }
+  if (!isAllowedUpstreamEndpoint(params.proxyUrl, params.isRegisteredSelfHosted)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      code: 'ERR_INVALID_UPSTREAM_URL',
+      message: `上游端点地址「${params.proxyUrl}」未通过安全白名单校验`,
+      upstreamLatencyMs: 0,
+    };
+  }
+  if (!params.isRegisteredSelfHosted && !params.apiKey) {
+    return {
+      ok: false,
+      httpStatus: 503,
+      code: 'ERR_MISSING_CHANNEL_SECRET',
+      message: `模型「${params.modelId}」关联渠道尚未配置真实 API Key`,
+      upstreamLatencyMs: 0,
+    };
+  }
+  return null;
+}
+
+/**
+ * 生产级真实上游图像生成调用（OpenAI /images/generations 协议）
+ */
+export async function invokeRealUpstreamImageGen(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  modelId: string;
+  prompt: string;
+  size?: string;
+  isRegisteredSelfHosted: boolean;
+  timeoutMs?: number;
+}): Promise<
+  | { ok: true; imageUrl: string; revisedPrompt?: string; upstreamLatencyMs: number }
+  | UpstreamCallFailure
+> {
+  const guardErr = validateUpstreamRouteGuard(params);
+  if (guardErr) return guardErr;
+  const started = Date.now();
+  const endpoint = `${params.proxyUrl!.replace(/\/+$/, '')}/images/generations`;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: params.modelId,
+        prompt: params.prompt,
+        n: 1,
+        size: params.size || '1024x1024',
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs || 60000),
+    });
+    const elapsed = Math.max(1, Date.now() - started);
+    const rawText = await res.text();
+    let parsed: {
+      data?: Array<{ url?: string; b64_json?: string; revised_prompt?: string }>;
+      error?: { message?: string };
+    } | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        code: 'ERR_UPSTREAM_IMAGE_ERROR',
+        message: parsed?.error?.message || `上游生图接口返回 HTTP ${res.status}：${rawText.slice(0, 200)}`,
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    const item = parsed?.data?.[0];
+    const imageUrl = item?.url
+      ? item.url
+      : item?.b64_json
+      ? `data:image/png;base64,${item.b64_json}`
+      : '';
+    if (!imageUrl) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'ERR_UPSTREAM_EMPTY_IMAGE',
+        message: '上游生图接口返回成功但未包含有效 data[0].url 或 b64_json',
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    return {
+      ok: true,
+      imageUrl,
+      revisedPrompt: item?.revised_prompt,
+      upstreamLatencyMs: elapsed,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      code: 'ERR_UPSTREAM_UNREACHABLE',
+      message: `无法连接上游生图服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+      upstreamLatencyMs: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
+/**
+ * 生产级真实上游语音调用（TTS /audio/speech 或 ASR /audio/transcriptions）
+ */
+export async function invokeRealUpstreamAudio(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  modelId: string;
+  subtask: 'tts' | 'asr';
+  inputText: string;
+  inputAudioUrl?: string;
+  voice?: string;
+  isRegisteredSelfHosted: boolean;
+  timeoutMs?: number;
+}): Promise<
+  | {
+      ok: true;
+      text: string;
+      audioDataUrl?: string;
+      durationSec?: number;
+      upstreamLatencyMs: number;
+    }
+  | UpstreamCallFailure
+> {
+  const guardErr = validateUpstreamRouteGuard(params);
+  if (guardErr) return guardErr;
+  const started = Date.now();
+  const baseUrl = params.proxyUrl!.replace(/\/+$/, '');
+
+  if (params.subtask === 'asr') {
+    const endpoint = `${baseUrl}/audio/transcriptions`;
+    try {
+      let audioBytes: Uint8Array | null = null;
+      let mime = 'audio/wav';
+      let filename = 'sample.wav';
+      if (params.inputAudioUrl) {
+        if (params.inputAudioUrl.startsWith('data:audio/')) {
+          const commaIdx = params.inputAudioUrl.indexOf(',');
+          const header = params.inputAudioUrl.slice(0, commaIdx);
+          const m = header.match(/^data:(audio\/[a-z0-9.+-]+);base64$/i);
+          if (m) mime = m[1];
+          audioBytes = Uint8Array.from(Buffer.from(params.inputAudioUrl.slice(commaIdx + 1), 'base64'));
+        } else if (isSafePublicHttpUrl(params.inputAudioUrl)) {
+          const audioRes = await fetch(params.inputAudioUrl, { signal: AbortSignal.timeout(15000) });
+          if (audioRes.ok) {
+            const arrBuf = await audioRes.arrayBuffer();
+            audioBytes = new Uint8Array(arrBuf);
+            mime = audioRes.headers.get('content-type') || 'audio/wav';
+            if (mime.includes('mpeg') || mime.includes('mp3')) filename = 'sample.mp3';
+          }
+        }
+      }
+      if (!audioBytes || audioBytes.byteLength === 0) {
+        return {
+          ok: false,
+          httpStatus: 400,
+          code: 'ERR_MISSING_AUDIO_SOURCE',
+          message: 'ASR 评测样本缺少可访问的公网音频链接或 Base64 音频数据',
+          upstreamLatencyMs: Math.max(1, Date.now() - started),
+        };
+      }
+      const form = new FormData();
+      form.append('model', params.modelId);
+      form.append('file', new Blob([Buffer.from(audioBytes)], { type: mime }), filename);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+        },
+        body: form,
+        signal: AbortSignal.timeout(params.timeoutMs || 45000),
+      });
+      const elapsed = Math.max(1, Date.now() - started);
+      const rawText = await res.text();
+      let parsed: { text?: string; error?: { message?: string } } | null = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+          code: 'ERR_UPSTREAM_ASR_ERROR',
+          message: parsed?.error?.message || `上游 ASR 接口返回 HTTP ${res.status}`,
+          upstreamLatencyMs: elapsed,
+        };
+      }
+      return {
+        ok: true,
+        text: (parsed?.text || rawText || '').trim(),
+        audioDataUrl: params.inputAudioUrl,
+        upstreamLatencyMs: elapsed,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'ERR_UPSTREAM_UNREACHABLE',
+        message: `无法连接上游 ASR 服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+        upstreamLatencyMs: Math.max(1, Date.now() - started),
+      };
+    }
+  }
+
+  // TTS 合成
+  const endpoint = `${baseUrl}/audio/speech`;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: params.modelId,
+        input: params.inputText,
+        voice: params.voice || 'alloy',
+        response_format: 'mp3',
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs || 45000),
+    });
+    const elapsed = Math.max(1, Date.now() - started);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        code: 'ERR_UPSTREAM_TTS_ERROR',
+        message: `上游 TTS 接口返回 HTTP ${res.status}：${errText.slice(0, 200)}`,
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    const mime = (res.headers.get('content-type') || 'audio/mpeg').split(';')[0];
+    const audioDataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+    const estDurationSec = Number(Math.max(1.5, Math.min(30, params.inputText.length * 0.14)).toFixed(1));
+    return {
+      ok: true,
+      text: params.inputText,
+      audioDataUrl,
+      durationSec: estDurationSec,
+      upstreamLatencyMs: elapsed,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      code: 'ERR_UPSTREAM_UNREACHABLE',
+      message: `无法连接上游 TTS 服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+      upstreamLatencyMs: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
+/**
+ * 生产级真实上游视频生成调用（OpenAI/Kling/Seedance 兼容 /videos/generations）
+ */
+export async function invokeRealUpstreamVideo(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  modelId: string;
+  prompt: string;
+  imageUrl?: string;
+  durationSec?: number;
+  aspectRatio?: string;
+  isRegisteredSelfHosted: boolean;
+  timeoutMs?: number;
+}): Promise<
+  | { ok: true; videoUrl: string; coverImageUrl?: string; upstreamLatencyMs: number }
+  | UpstreamCallFailure
+> {
+  const guardErr = validateUpstreamRouteGuard(params);
+  if (guardErr) return guardErr;
+  const started = Date.now();
+  const endpoint = `${params.proxyUrl!.replace(/\/+$/, '')}/videos/generations`;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: params.modelId,
+        prompt: params.prompt,
+        ...(params.imageUrl && isSafePublicHttpUrl(params.imageUrl) ? { image_url: params.imageUrl } : {}),
+        duration: params.durationSec || 5,
+        aspect_ratio: params.aspectRatio || '16:9',
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs || 90000),
+    });
+    const elapsed = Math.max(1, Date.now() - started);
+    const rawText = await res.text();
+    let parsed: {
+      data?: Array<{ url?: string; video_url?: string; cover_image_url?: string }>;
+      url?: string;
+      video_url?: string;
+      error?: { message?: string };
+    } | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        code: 'ERR_UPSTREAM_VIDEO_ERROR',
+        message: parsed?.error?.message || `上游视频生成接口返回 HTTP ${res.status}：${rawText.slice(0, 200)}`,
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    const videoUrl = parsed?.data?.[0]?.video_url || parsed?.data?.[0]?.url || parsed?.video_url || parsed?.url || '';
+    if (!videoUrl) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'ERR_UPSTREAM_EMPTY_VIDEO',
+        message: '上游视频接口返回成功但未包含有效视频地址（若为异步任务网关请配置同步代理端点）',
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    return {
+      ok: true,
+      videoUrl,
+      coverImageUrl: parsed?.data?.[0]?.cover_image_url,
+      upstreamLatencyMs: elapsed,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      code: 'ERR_UPSTREAM_UNREACHABLE',
+      message: `无法连接上游视频生成服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+      upstreamLatencyMs: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
+function cosineSim(a: number[], b: number[]): number {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+/**
+ * 生产级真实上游向量/重排评测调用（优先对 rerank 模型调 /rerank，对 embedding 模型调 /embeddings 并计算真实余弦相似度排序）
+ */
+export async function invokeRealUpstreamRetrieval(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  modelId: string;
+  query: string;
+  candidates: Array<{ id: string; text: string }>;
+  isRegisteredSelfHosted: boolean;
+  timeoutMs?: number;
+}): Promise<
+  | {
+      ok: true;
+      rankedIds: string[];
+      scoresById: Record<string, number>;
+      promptTokens: number;
+      upstreamLatencyMs: number;
+    }
+  | UpstreamCallFailure
+> {
+  const guardErr = validateUpstreamRouteGuard(params);
+  if (guardErr) return guardErr;
+  const started = Date.now();
+  const baseUrl = params.proxyUrl!.replace(/\/+$/, '');
+  const isReranker = /rerank/i.test(params.modelId);
+
+  if (isReranker) {
+    const endpoint = `${baseUrl}/rerank`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model: params.modelId,
+          query: params.query,
+          documents: params.candidates.map((c) => c.text),
+          top_n: params.candidates.length,
+        }),
+        signal: AbortSignal.timeout(params.timeoutMs || 30000),
+      });
+      const elapsed = Math.max(1, Date.now() - started);
+      if (res.ok) {
+        const parsed = (await res.json().catch(() => ({}))) as {
+          results?: Array<{ index: number; relevance_score: number }>;
+        };
+        if (Array.isArray(parsed.results) && parsed.results.length > 0) {
+          const sorted = [...parsed.results].sort((a, b) => b.relevance_score - a.relevance_score);
+          const rankedIds: string[] = [];
+          const scoresById: Record<string, number> = {};
+          for (const item of sorted) {
+            const doc = params.candidates[item.index];
+            if (doc) {
+              rankedIds.push(doc.id);
+              scoresById[doc.id] = Number(item.relevance_score.toFixed(4));
+            }
+          }
+          return {
+            ok: true,
+            rankedIds,
+            scoresById,
+            promptTokens: Math.max(24, Math.round((params.query.length + params.candidates.reduce((s, c) => s + c.text.length, 0)) * 0.5)),
+            upstreamLatencyMs: elapsed,
+          };
+        }
+      }
+      const errText = await res.text().catch(() => '');
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        code: 'ERR_UPSTREAM_RERANK_ERROR',
+        message: `上游 Rerank 接口返回 HTTP ${res.status}：${errText.slice(0, 200)}`,
+        upstreamLatencyMs: elapsed,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'ERR_UPSTREAM_UNREACHABLE',
+        message: `无法连接上游 Rerank 服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+        upstreamLatencyMs: Math.max(1, Date.now() - started),
+      };
+    }
+  }
+
+  const endpoint = `${baseUrl}/embeddings`;
+  try {
+    const inputs = [params.query, ...params.candidates.map((c) => c.text)];
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: params.modelId,
+        input: inputs,
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs || 30000),
+    });
+    const elapsed = Math.max(1, Date.now() - started);
+    const rawText = await res.text();
+    let parsed: {
+      data?: Array<{ index?: number; embedding?: number[] }>;
+      usage?: { prompt_tokens?: number };
+      error?: { message?: string };
+    } | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        code: 'ERR_UPSTREAM_EMBEDDING_ERROR',
+        message: parsed?.error?.message || `上游 Embeddings 接口返回 HTTP ${res.status}：${rawText.slice(0, 200)}`,
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    const vectors = (parsed?.data || [])
+      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+      .map((d) => d.embedding || []);
+    if (vectors.length < params.candidates.length + 1 || vectors[0].length === 0) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'ERR_UPSTREAM_EMPTY_EMBEDDING',
+        message: '上游 Embeddings 接口返回的向量维度不足以完成候选取排',
+        upstreamLatencyMs: elapsed,
+      };
+    }
+    const queryVec = vectors[0];
+    const scored = params.candidates.map((c, idx) => ({
+      id: c.id,
+      score: cosineSim(queryVec, vectors[idx + 1] || []),
+    }));
+    scored.sort((a, b) => b.score - a.score);
+    const scoresById: Record<string, number> = {};
+    for (const item of scored) {
+      scoresById[item.id] = Number(item.score.toFixed(4));
+    }
+    return {
+      ok: true,
+      rankedIds: scored.map((item) => item.id),
+      scoresById,
+      promptTokens: Number(parsed?.usage?.prompt_tokens) || Math.max(24, Math.round(inputs.join('').length * 0.5)),
+      upstreamLatencyMs: elapsed,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      code: 'ERR_UPSTREAM_UNREACHABLE',
+      message: `无法连接上游 Embeddings 服务 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
       upstreamLatencyMs: Math.max(1, Date.now() - started),
     };
   }
