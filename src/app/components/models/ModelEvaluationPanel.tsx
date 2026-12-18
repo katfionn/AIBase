@@ -51,6 +51,9 @@ import { EvaluationLeaderboardTab } from './EvaluationLeaderboardTab';
 import { EvaluationReportDrawer } from './EvaluationReportDrawer';
 import { EvaluatorLibraryTab } from './EvaluatorLibraryTab';
 import { EvaluationDiffDrawer } from './EvaluationDiffDrawer';
+import { GroupedModelSelect } from './GroupedModelSelect';
+import { ProviderIcon } from './ProviderIcon';
+import { getModelReadiness, normalizeModelConfig } from '../../utils/modelConfigRegistry';
 
 const EVALUATOR_OPTIONS: Array<{
   id: EvaluationEvaluatorType;
@@ -1222,46 +1225,151 @@ export function ModelEvaluationPanel() {
                 </div>
               )}
 
-              {/* 3. 候选模型勾选 */}
+              {/* 3. 候选模型勾选（按模型渠道内容块分组，每模型名称前带提供商图标） */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-2">
                   <label className="font-medium text-slate-700">
                     2. 选择待测{MODALITY_META[modality].shortLabel}模型（
                     {evalMode === 'single' ? '单选' : `多选 2~4 个，已选 ${targetModelIds.length} 个`}）
                   </label>
                   <span className="text-[11px] text-slate-400">
-                    已自动过滤匹配「{MODALITY_META[modality].label}」的平台模型
+                    按模型渠道分块展示 · 已过滤匹配「{MODALITY_META[modality].label}」
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {modalityModels.map((m) => {
-                    const checked = targetModelIds.includes(m.id);
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => toggleCandidateModel(m.id)}
-                        className={`px-3 py-2 rounded-lg border text-left flex items-center gap-2 transition-colors cursor-pointer ${
-                          checked
-                            ? 'border-blue-600 bg-blue-50/50 text-slate-900'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        {checked ? (
-                          <CheckSquare className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        ) : (
-                          <Square className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-mono font-semibold truncate text-[11px]">{m.id}</div>
-                          <div className="text-[10px] text-slate-500 truncate">
-                            {m.provider} · {m.type}
+                {(() => {
+                  const sortedChannels = [...db.channels].sort(
+                    (a, b) =>
+                      Number(b.status === 'enabled') - Number(a.status === 'enabled') ||
+                      b.priority - a.priority ||
+                      a.id - b.id
+                  );
+                  const modelMap = new Map(modalityModels.map((m) => [m.id.toLowerCase(), normalizeModelConfig(m)]));
+                  const boundIds = new Set<string>();
+                  const blocks: Array<{
+                    key: string;
+                    title: string;
+                    provider?: string;
+                    statusLabel?: string;
+                    statusTone?: string;
+                    models: ReturnType<typeof normalizeModelConfig>[];
+                  }> = [];
+
+                  for (const ch of sortedChannels) {
+                    const chModels: ReturnType<typeof normalizeModelConfig>[] = [];
+                    const seen = new Set<string>();
+                    for (const rawId of ch.models) {
+                      const lower = rawId.trim().toLowerCase();
+                      if (seen.has(lower)) continue;
+                      const found = modelMap.get(lower);
+                      if (found) {
+                        seen.add(lower);
+                        boundIds.add(lower);
+                        chModels.push(found);
+                      }
+                    }
+                    if (chModels.length > 0) {
+                      blocks.push({
+                        key: `eval_ch_${ch.id}`,
+                        title: ch.name,
+                        provider: ch.provider,
+                        statusLabel:
+                          ch.status !== 'enabled'
+                            ? '渠道已停用'
+                            : ch.hasApiKey
+                              ? '已就绪'
+                              : '缺密钥',
+                        statusTone:
+                          ch.status !== 'enabled'
+                            ? 'bg-slate-200 text-slate-600'
+                            : ch.hasApiKey
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700',
+                        models: chModels,
+                      });
+                    }
+                  }
+
+                  const unbound = modalityModels
+                    .map((m) => normalizeModelConfig(m))
+                    .filter((m) => !boundIds.has(m.id.toLowerCase()));
+                  if (unbound.length > 0) {
+                    blocks.push({
+                      key: 'eval_unbound',
+                      title: '未绑定供应商渠道',
+                      statusLabel: '待挂载渠道',
+                      statusTone: 'bg-amber-50 text-amber-700',
+                      models: unbound,
+                    });
+                  }
+
+                  return (
+                    <div className="space-y-2.5">
+                      {blocks.map((block) => (
+                        <div
+                          key={block.key}
+                          className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                        >
+                          <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {block.provider && <ProviderIcon provider={block.provider} size={14} />}
+                              <span className="text-[11px] font-semibold text-slate-800 truncate">
+                                {block.title}
+                              </span>
+                              <span className="text-[10px] text-slate-400 tabular-nums">
+                                ({block.models.length})
+                              </span>
+                            </div>
+                            {block.statusLabel && (
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] ${block.statusTone || ''}`}>
+                                {block.statusLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {block.models.map((m) => {
+                              const checked = targetModelIds.includes(m.id);
+                              const rd = getModelReadiness(m, db.channels, db.deployments || []);
+                              return (
+                                <button
+                                  key={`${block.key}-${m.id}`}
+                                  type="button"
+                                  onClick={() => toggleCandidateModel(m.id)}
+                                  className={`px-2.5 py-2 rounded-lg border text-left flex items-center gap-2 transition-colors cursor-pointer ${
+                                    checked
+                                      ? 'border-blue-600 bg-blue-50/50 text-slate-900'
+                                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                  }`}
+                                >
+                                  {checked ? (
+                                    <CheckSquare className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                  ) : (
+                                    <Square className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                                  )}
+                                  <ProviderIcon provider={m.provider} size={15} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-mono font-semibold truncate text-[11px] flex items-center gap-1">
+                                      <span className="truncate">{m.id}</span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 truncate flex items-center gap-1">
+                                      <span>{m.isOpenSource ? '开源' : '闭源'}</span>
+                                      <span>·</span>
+                                      <span>{m.type}</span>
+                                      {!rd.ready && (
+                                        <span className="text-amber-600" title={rd.reason}>
+                                          · 未就绪
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* 4. 评测样本集 */}
@@ -1381,18 +1489,18 @@ export function ModelEvaluationPanel() {
                 {(evaluatorType === 'llm_judge' || evaluatorType === 'hybrid') && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-700 mb-1">裁判模型（LLM/VLM Judge）</label>
-                      <select
+                      <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                        裁判模型（LLM/VLM Judge · 按渠道分组）
+                      </label>
+                      <GroupedModelSelect
                         value={judgeModelId}
-                        onChange={(e) => setJudgeModelId(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-                      >
-                        {allLanguageModels.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.id} ({m.provider})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(modelId) => setJudgeModelId(modelId)}
+                        models={db.models}
+                        channels={db.channels}
+                        deployments={db.deployments || []}
+                        filterFn={(m) => m.type === '语言模型' && m.enabled}
+                        placeholder="选择裁判模型..."
+                      />
                     </div>
                     <div className="md:col-span-2">
                       <label className="block text-[11px] font-medium text-slate-700 mb-1">评分准则（Rubric）</label>

@@ -28,6 +28,9 @@ import { runTrainingAction } from '../../services/dataAdapter';
 import type { ModelTrainingJob } from '../../types/platform';
 import { ConfirmModal } from '../platform/ConfirmModal';
 import { inferModalityFromModel } from '../../utils/multimodalEvaluation';
+import { GroupedModelSelect } from './GroupedModelSelect';
+import { ProviderIcon } from './ProviderIcon';
+import { normalizeModelConfig } from '../../utils/modelConfigRegistry';
 
 const METHOD_LABEL: Record<ModelTrainingJob['method'], string> = {
   sft_full: '全量微调 SFT',
@@ -82,6 +85,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
   const nodes = db.computeNodes || [];
   const datasets = db.datasets || [];
   const llmModels = db.models.filter((m) => m.type === '语言模型');
+  const openSourceLlms = llmModels.filter((m) => normalizeModelConfig(m).isOpenSource);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inspectJobId, setInspectJobId] = useState<string | null>(null);
@@ -90,7 +94,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
   const [form, setForm] = useState({
     name: '',
     method: 'lora' as ModelTrainingJob['method'],
-    baseModelId: llmModels[0]?.id || 'gpt-4o',
+    baseModelId: openSourceLlms[0]?.id || '',
     outputModelId: '',
     datasetId: datasets[0]?.id || '',
     datasetVersion: datasets[0]?.versions?.[0]?.version || 'v1.0',
@@ -136,6 +140,15 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
     e.preventDefault();
     if (!form.name.trim() || !form.outputModelId.trim()) {
       toast.error('请填写训练任务名称与产出模型 ID');
+      return;
+    }
+    if (!form.baseModelId) {
+      toast.error('请选择一个开源底座模型（仅开源模型可进行私有算力微调）');
+      return;
+    }
+    const pickedBase = db.models.find((m) => m.id === form.baseModelId);
+    if (pickedBase && !normalizeModelConfig(pickedBase).isOpenSource) {
+      toast.error(`「${pickedBase.id}」为闭源模型，无法获取权重用于私有微调训练，请改选开源底座模型`);
       return;
     }
     if (form.nodeIds.length === 0) {
@@ -278,7 +291,13 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap">
                     <div className="text-slate-800">{METHOD_LABEL[job.method]}</div>
-                    <div className="font-mono text-[11px] text-slate-500 mt-0.5">Base: {job.baseModelId}</div>
+                    <div className="font-mono text-[11px] text-slate-500 mt-0.5 inline-flex items-center gap-1">
+                      <ProviderIcon
+                        provider={db.models.find((m) => m.id === job.baseModelId)?.provider || '自建集群'}
+                        size={13}
+                      />
+                      <span>Base: {job.baseModelId}</span>
+                    </div>
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="text-slate-800">{job.datasetName}</div>
@@ -656,20 +675,27 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">底座模型</label>
-                  <select
+                  <label className="block font-medium text-slate-700 mb-1">
+                    底座模型（仅限开源权重）
+                  </label>
+                  <GroupedModelSelect
                     value={form.baseModelId}
-                    onChange={(e) => setForm({ ...form, baseModelId: e.target.value })}
-                    className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg font-mono"
-                  >
-                    {llmModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.id}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(modelId) => setForm({ ...form, baseModelId: modelId })}
+                    models={db.models}
+                    channels={db.channels}
+                    deployments={db.deployments || []}
+                    filterFn={(m) => m.type === '语言模型'}
+                    disabledReasonFn={(m) => (!m.isOpenSource ? '闭源模型不可用于私有微调训练' : null)}
+                    placeholder="选择开源底座模型..."
+                    emptyText="暂无开源语言模型，请在「模型管理 → 模型配置」将模型设为开源"
+                  />
                 </div>
               </div>
+              {openSourceLlms.length === 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                  前置依赖提醒：当前「模型配置」中暂无标记为「开源」的语言模型，请先在模型配置中登记或将目标底座标记为开源后再发起私有训练。
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">

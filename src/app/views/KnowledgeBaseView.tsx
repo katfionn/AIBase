@@ -31,6 +31,9 @@ import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { DemoLocalStorageBar } from '../components/platform/DemoLocalStorageBar';
 import { searchBrowserVectors } from '../services/demoVectorStore';
 import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
+import { GroupedModelSelect } from '../components/models/GroupedModelSelect';
+import { ProviderIcon } from '../components/models/ProviderIcon';
+import { getModelReadiness } from '../utils/modelConfigRegistry';
 
 type KbSection = 'docs' | 'retrieval' | 'apps' | 'settings';
 type ImportSourceType = 'file' | 'text' | 'qa';
@@ -171,7 +174,7 @@ export function KnowledgeBaseView() {
     rerankEnabled: boolean;
   } | null>(null);
 
-  const embeddingModels = useMemo(() => db.models.filter((m) => m.type === '向量模型'), [db.models]);
+
 
   const activeKb = useMemo(
     () => (activeKbId ? db.knowledgeBases.find((k) => k.id === activeKbId) || null : null),
@@ -602,8 +605,14 @@ export function KnowledgeBaseView() {
                             <h3 className="text-sm font-semibold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
                               {kb.name}
                             </h3>
-                            <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">
-                              {kb.embeddingModel}
+                            <div className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1 truncate">
+                              <ProviderIcon
+                                provider={
+                                  db.models.find((m) => m.id === kb.embeddingModel)?.provider || 'OpenAI'
+                                }
+                                size={13}
+                              />
+                              <span className="truncate">{kb.embeddingModel}</span>
                             </div>
                           </div>
                         </div>
@@ -688,22 +697,19 @@ export function KnowledgeBaseView() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">向量模型</label>
-                    <select
+                    <label className="block font-medium text-slate-700 mb-1">向量模型（按模型渠道分组）</label>
+                    <GroupedModelSelect
                       value={createKbForm.embeddingModel}
-                      onChange={(e) => setCreateKbForm((f) => ({ ...f, embeddingModel: e.target.value }))}
-                      className="w-full h-9 px-2.5 border border-slate-200 rounded-lg bg-white"
-                    >
-                      {embeddingModels.length > 0 ? (
-                        embeddingModels.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.alias} ({m.id})
-                          </option>
-                        ))
-                      ) : (
-                        <option value="text-embedding-3-large">text-embedding-3-large</option>
-                      )}
-                    </select>
+                      onChange={(modelId) => setCreateKbForm((f) => ({ ...f, embeddingModel: modelId }))}
+                      models={db.models}
+                      channels={db.channels}
+                      deployments={db.deployments || []}
+                      filterFn={(m) =>
+                        m.type === '向量模型' || Boolean(m.capabilities?.outputModalities.includes('embedding'))
+                      }
+                      placeholder="选择向量模型..."
+                      emptyText="暂无向量模型，请先在模型管理登记"
+                    />
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">默认检索策略</label>
@@ -1951,22 +1957,29 @@ export function KnowledgeBaseView() {
 
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block font-medium text-slate-700 mb-1">向量模型</label>
-                      <select
+                      <label className="block font-medium text-slate-700 mb-1">向量模型（按模型渠道分组）</label>
+                      <GroupedModelSelect
                         value={settingsForm.embeddingModel}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, embeddingModel: e.target.value })}
-                        className="w-full h-9 px-2.5 border border-slate-200 rounded-lg bg-white"
-                      >
-                        {embeddingModels.length > 0 ? (
-                          embeddingModels.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.alias} ({m.id})
-                            </option>
-                          ))
-                        ) : (
-                          <option value={settingsForm.embeddingModel}>{settingsForm.embeddingModel}</option>
-                        )}
-                      </select>
+                        onChange={(modelId) => setSettingsForm({ ...settingsForm, embeddingModel: modelId })}
+                        models={db.models}
+                        channels={db.channels}
+                        deployments={db.deployments || []}
+                        filterFn={(m) =>
+                          m.type === '向量模型' || Boolean(m.capabilities?.outputModalities.includes('embedding'))
+                        }
+                        placeholder="选择向量模型..."
+                      />
+                      {settingsForm.retrievalMode !== 'fulltext' && (() => {
+                        const embModel = db.models.find((m) => m.id === settingsForm.embeddingModel);
+                        if (!embModel) return null;
+                        const rd = getModelReadiness(embModel, db.channels, db.deployments || []);
+                        if (rd.ready) return null;
+                        return (
+                          <p className="mt-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1">
+                            前置提醒：{rd.reason}（在线向量检索将受影响；{rd.suggestion}）
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">默认检索模式</label>

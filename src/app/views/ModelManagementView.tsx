@@ -11,18 +11,81 @@ import {
   RotateCcw,
   Eye,
   ClipboardCheck,
+  CloudDownload,
+  AlertTriangle,
+  KeyRound,
+  CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
-import type { ModelConfig, ModelProviderChannel, ModelType } from '../types/platform';
-import { saveChannelSecret, testChannelLatency } from '../services/dataAdapter';
+import type {
+  ModelCapabilities,
+  ModelConfig,
+  ModelInputModality,
+  ModelOutputModality,
+  ModelProviderChannel,
+  ModelType,
+} from '../types/platform';
+import {
+  fetchChannelModelMetadata,
+  saveChannelSecret,
+  testChannelLatency,
+} from '../services/dataAdapter';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { formatDateTime } from '../utils/formatDate';
 import { inferModalityFromModel } from '../utils/multimodalEvaluation';
+import {
+  applySyncedMetadataToModel,
+  detectMetadataSyncConflict,
+  inferDefaultCapabilities,
+  normalizeModelConfig,
+  type DiscoveredRemoteModelMetadata,
+  type MetadataSyncConflict,
+} from '../utils/modelConfigRegistry';
+import { ProviderIcon } from '../components/models/ProviderIcon';
+import { ModelHyperparamEditor } from '../components/models/ModelHyperparamEditor';
+import { ModelMetadataSyncModal } from '../components/models/ModelMetadataSyncModal';
 
 const MODEL_TYPES: ModelType[] = ['语言模型', '生图模型', '语音模型', '视频模型', '向量模型'];
-const PROVIDERS = ['自建集群', 'OpenAI', 'Anthropic', '火山引擎', '阿里云', '快手可灵', 'Google', 'DeepSeek', 'OpenRouter', 'One-API 聚合'];
+const PROVIDERS = [
+  '自建集群',
+  'OpenAI',
+  'Anthropic',
+  '火山引擎',
+  '阿里云',
+  '快手可灵',
+  'Google',
+  'DeepSeek',
+  'OpenRouter',
+  'Fireworks',
+  'One-API 聚合',
+];
+
+const INPUT_MODALITY_OPTIONS: { id: ModelInputModality; label: string }[] = [
+  { id: 'text', label: '文本' },
+  { id: 'image', label: '图片' },
+  { id: 'audio', label: '音频' },
+  { id: 'video', label: '视频' },
+  { id: 'file', label: '文档/文件' },
+];
+
+const OUTPUT_MODALITY_OPTIONS: { id: ModelOutputModality; label: string }[] = [
+  { id: 'text', label: '文本' },
+  { id: 'image', label: '图片' },
+  { id: 'audio', label: '音频' },
+  { id: 'video', label: '视频' },
+  { id: 'embedding', label: '向量' },
+];
+
+const CAPABILITY_FEATURE_OPTIONS: { key: keyof Pick<ModelCapabilities, 'functionCalling' | 'structuredOutputs' | 'reasoning' | 'streaming' | 'webSearch' | 'promptCaching'>; label: string }[] = [
+  { key: 'functionCalling', label: '工具调用' },
+  { key: 'structuredOutputs', label: 'JSON 结构化' },
+  { key: 'reasoning', label: '深度推理' },
+  { key: 'streaming', label: '流式输出' },
+  { key: 'webSearch', label: '联网检索' },
+  { key: 'promptCaching', label: 'Prompt 缓存' },
+];
 
 function formatModelSpec(m: ModelConfig): string {
   if (m.type === '语言模型') {
@@ -73,6 +136,7 @@ export function ModelManagementView() {
   // 过滤状态
   const [providerFilter, setProviderFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [openSourceFilter, setOpenSourceFilter] = useState<'' | 'open' | 'closed'>('');
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -80,28 +144,46 @@ export function ModelManagementView() {
   // 模型编辑抽屉
   const [modelDrawerOpen, setModelDrawerOpen] = useState(false);
   const [isEditingModel, setIsEditingModel] = useState(false);
-  const [modelForm, setModelForm] = useState<ModelConfig>({
-    id: '',
-    provider: 'OpenAI',
-    alias: '',
-    type: '语言模型',
-    maxContext: 128000,
-    maxResponseTokens: 16384,
-    maxTemperature: 2.0,
-    supportsTools: true,
-    supportsVision: false,
-    supportsJsonMode: true,
-    costRule: '1.0 积分 / 1K Tokens',
-    defaultSystemPrompt: '',
-    enabled: true,
-    tags: ['128k'],
-  });
+  const [modelForm, setModelForm] = useState<ModelConfig>(() =>
+    normalizeModelConfig({
+      id: '',
+      provider: 'OpenAI',
+      alias: '',
+      type: '语言模型',
+      maxContext: 128000,
+      maxResponseTokens: 16384,
+      maxTemperature: 2.0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsJsonMode: true,
+      costRule: '1.0 积分 / 1K Tokens',
+      defaultSystemPrompt: '',
+      enabled: true,
+      tags: ['128k'],
+      isOpenSource: false,
+      hyperparametersEnabled: true,
+      hyperparameters: [],
+    })
+  );
   const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
   const [deleteModelId, setDeleteModelId] = useState<string | null>(null);
+
+  // 单模型从渠道拉取基础信息状态
+  const [singleSyncChannelId, setSingleSyncChannelId] = useState<number>(0);
+  const [singleSyncing, setSingleSyncing] = useState(false);
+  const [pendingSingleSync, setPendingSingleSync] = useState<{
+    remote: DiscoveredRemoteModelMetadata;
+    channel: ModelProviderChannel;
+    conflict: MetadataSyncConflict;
+  } | null>(null);
+
+  // 渠道批量拉取模型信息弹窗
+  const [syncModalChannel, setSyncModalChannel] = useState<ModelProviderChannel | null>(null);
 
   // 渠道编辑抽屉
   const [channelDrawerOpen, setChannelDrawerOpen] = useState(false);
   const [editingChannelId, setEditingChannelId] = useState<number | null>(null);
+  const [savingChannel, setSavingChannel] = useState(false);
   const [channelForm, setChannelForm] = useState({
     name: '',
     provider: 'OpenAI',
@@ -117,16 +199,20 @@ export function ModelManagementView() {
   const [deleteChannelId, setDeleteChannelId] = useState<number | null>(null);
   const [testingChannelId, setTestingChannelId] = useState<number | null>(null);
 
+  const normalizedModels = useMemo(() => db.models.map((m) => normalizeModelConfig(m)), [db.models]);
+
   const filteredModels = useMemo(() => {
-    return db.models.filter((m) => {
+    return normalizedModels.filter((m) => {
       if (activeTab === 'available' && !m.enabled) return false;
       if (providerFilter && m.provider !== providerFilter) return false;
       if (typeFilter && m.type !== typeFilter) return false;
+      if (openSourceFilter === 'open' && !m.isOpenSource) return false;
+      if (openSourceFilter === 'closed' && m.isOpenSource) return false;
       const q = searchText.trim().toLowerCase();
       if (q && !m.id.toLowerCase().includes(q) && !m.alias.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [db.models, activeTab, providerFilter, typeFilter, searchText]);
+  }, [normalizedModels, activeTab, providerFilter, typeFilter, openSourceFilter, searchText]);
 
   const pagedModels = useMemo(() => {
     const start = (page - 1) * pageSize;
@@ -177,30 +263,165 @@ export function ModelManagementView() {
   const openCreateModel = () => {
     setIsEditingModel(false);
     setModelErrors({});
-    setModelForm({
-      id: '',
-      provider: 'OpenAI',
-      alias: '',
-      type: '语言模型',
-      maxContext: 128000,
-      maxResponseTokens: 8192,
-      maxTemperature: 2.0,
-      supportsTools: true,
-      supportsVision: false,
-      supportsJsonMode: true,
-      costRule: '1.0 积分 / 1K Tokens',
-      defaultSystemPrompt: '',
-      enabled: true,
-      tags: ['128k', '工具调用'],
-    });
+    const defaultChannel = sortedChannels.find((c) => c.status === 'enabled') || sortedChannels[0];
+    setSingleSyncChannelId(defaultChannel?.id || 0);
+    setModelForm(
+      normalizeModelConfig({
+        id: '',
+        provider: 'OpenAI',
+        alias: '',
+        type: '语言模型',
+        maxContext: 128000,
+        maxResponseTokens: 8192,
+        maxTemperature: 2.0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsJsonMode: true,
+        costRule: '1.0 积分 / 1K Tokens',
+        defaultSystemPrompt: '',
+        enabled: true,
+        tags: ['128k', '工具调用'],
+        isOpenSource: false,
+        hyperparametersEnabled: true,
+        hyperparameters: [],
+      })
+    );
     setModelDrawerOpen(true);
   };
 
   const openEditModel = (m: ModelConfig) => {
+    const normalized = normalizeModelConfig(m);
     setIsEditingModel(true);
     setModelErrors({});
-    setModelForm({ ...m });
+    const boundChannel =
+      sortedChannels.find((c) => c.models.includes(normalized.id)) ||
+      sortedChannels.find((c) => c.status === 'enabled') ||
+      sortedChannels[0];
+    setSingleSyncChannelId(boundChannel?.id || 0);
+    setModelForm({
+      ...normalized,
+      capabilities: normalized.capabilities
+        ? {
+            ...normalized.capabilities,
+            inputModalities: [...normalized.capabilities.inputModalities],
+            outputModalities: [...normalized.capabilities.outputModalities],
+          }
+        : inferDefaultCapabilities(normalized),
+      hyperparameters: (normalized.hyperparameters || []).map((h) => ({ ...h })),
+    });
     setModelDrawerOpen(true);
+  };
+
+  const handleModelTypeChange = (nextType: ModelType) => {
+    setModelForm((prev) => {
+      const updated = { ...prev, type: nextType };
+      return {
+        ...updated,
+        capabilities: inferDefaultCapabilities(updated),
+      };
+    });
+  };
+
+  const toggleInputModality = (mod: ModelInputModality) => {
+    setModelForm((prev) => {
+      const caps = prev.capabilities || inferDefaultCapabilities(prev);
+      const exists = caps.inputModalities.includes(mod);
+      const nextInputs = exists
+        ? caps.inputModalities.filter((x) => x !== mod)
+        : [...caps.inputModalities, mod];
+      const safeInputs: ModelInputModality[] = nextInputs.length > 0 ? nextInputs : ['text'];
+      return {
+        ...prev,
+        supportsVision: safeInputs.includes('image'),
+        capabilities: { ...caps, inputModalities: safeInputs },
+      };
+    });
+  };
+
+  const toggleOutputModality = (mod: ModelOutputModality) => {
+    setModelForm((prev) => {
+      const caps = prev.capabilities || inferDefaultCapabilities(prev);
+      const exists = caps.outputModalities.includes(mod);
+      const nextOutputs = exists
+        ? caps.outputModalities.filter((x) => x !== mod)
+        : [...caps.outputModalities, mod];
+      const safeOutputs: ModelOutputModality[] = nextOutputs.length > 0 ? nextOutputs : ['text'];
+      return {
+        ...prev,
+        capabilities: { ...caps, outputModalities: safeOutputs },
+      };
+    });
+  };
+
+  const toggleCapabilityFeature = (
+    key: keyof Pick<
+      ModelCapabilities,
+      'functionCalling' | 'structuredOutputs' | 'reasoning' | 'streaming' | 'webSearch' | 'promptCaching'
+    >
+  ) => {
+    setModelForm((prev) => {
+      const caps = prev.capabilities || inferDefaultCapabilities(prev);
+      const nextVal = !caps[key];
+      return {
+        ...prev,
+        supportsTools: key === 'functionCalling' ? nextVal : prev.supportsTools,
+        supportsJsonMode: key === 'structuredOutputs' ? nextVal : prev.supportsJsonMode,
+        capabilities: { ...caps, [key]: nextVal },
+      };
+    });
+  };
+
+  const applySingleRemoteMetadata = (
+    remote: DiscoveredRemoteModelMetadata,
+    channel: ModelProviderChannel
+  ) => {
+    const merged = applySyncedMetadataToModel(
+      modelForm,
+      remote,
+      { id: channel.id, name: channel.name, provider: channel.provider },
+      formatDateTime()
+    );
+    setModelForm(merged);
+    toast.success(`已从渠道「${channel.name}」拉取「${remote.id}」基础信息（保存后生效）`);
+  };
+
+  const handlePullSingleModelMetadata = async () => {
+    const targetId = modelForm.id.trim();
+    if (!targetId) {
+      toast.error('请先填写模型 ID，再从渠道拉取基础信息');
+      return;
+    }
+    const channel = db.channels.find((c) => c.id === singleSyncChannelId);
+    if (!channel) {
+      toast.error('请先选择一个可用的模型渠道');
+      return;
+    }
+    setSingleSyncing(true);
+    try {
+      const res = await fetchChannelModelMetadata(runtimeMode, channel);
+      if (!res.ok) {
+        toast.error(res.error || '从渠道拉取模型信息失败');
+        return;
+      }
+      const matched =
+        res.models.find((m) => m.id.toLowerCase() === targetId.toLowerCase()) ||
+        res.models.find((m) => m.id.toLowerCase().endsWith(`/${targetId.toLowerCase()}`));
+      if (!matched) {
+        toast.error(`渠道「${channel.name}」返回的模型目录中未找到「${targetId}」`);
+        return;
+      }
+      const conflict = detectMetadataSyncConflict(modelForm, {
+        id: channel.id,
+        name: channel.name,
+      });
+      if (conflict.hasConflict) {
+        setPendingSingleSync({ remote: matched, channel, conflict });
+        return;
+      }
+      applySingleRemoteMetadata(matched, channel);
+    } finally {
+      setSingleSyncing(false);
+    }
   };
 
   const handleSaveModel = () => {
@@ -208,6 +429,9 @@ export function ModelManagementView() {
     if (!modelForm.id.trim()) errs.id = '请输入模型 ID';
     if (!isEditingModel && db.models.some((m) => m.id === modelForm.id.trim())) {
       errs.id = '模型 ID 已存在';
+    }
+    if (typeof modelForm.isOpenSource !== 'boolean') {
+      errs.isOpenSource = '请选择模型是否开源';
     }
     if (!modelForm.maxContext || modelForm.maxContext <= 0) errs.maxContext = '请输入有效的最大上下文窗口';
     if (modelForm.type === '语言模型' && (!modelForm.maxResponseTokens || modelForm.maxResponseTokens <= 0)) {
@@ -218,37 +442,75 @@ export function ModelManagementView() {
       return;
     }
 
+    const caps = modelForm.capabilities || inferDefaultCapabilities(modelForm);
+    const cleanedHyperparams = (modelForm.hyperparameters || [])
+      .filter((h) => h.key.trim().length > 0)
+      .map((h) => ({ ...h, key: h.key.trim() }));
+
     const computedTags: string[] = [];
     if (modelForm.type === '语言模型') {
       if (modelForm.maxContext >= 1000) computedTags.push(`${Math.round(modelForm.maxContext / 1000)}k`);
-      if (modelForm.supportsVision) computedTags.push('视觉');
-      if (modelForm.supportsTools) computedTags.push('工具调用');
-      if (modelForm.supportsJsonMode) computedTags.push('JSON');
+      if (caps.inputModalities.includes('image') || modelForm.supportsVision) computedTags.push('视觉');
+      if (caps.functionCalling || modelForm.supportsTools) computedTags.push('工具调用');
+      if (caps.structuredOutputs || modelForm.supportsJsonMode) computedTags.push('JSON');
+      if (caps.reasoning) computedTags.push('深度推理');
     } else if (modelForm.type === '生图模型') {
       computedTags.push('文生图');
-      if (modelForm.supportsVision) computedTags.push('图生图');
+      if (caps.inputModalities.includes('image') || modelForm.supportsVision) computedTags.push('图生图');
     } else if (modelForm.type === '语音模型') {
       computedTags.push('多音色', 'HD音频');
     } else if (modelForm.type === '视频模型') {
       computedTags.push('文生视频');
-      if (modelForm.supportsVision) computedTags.push('首尾帧');
+      if (caps.inputModalities.includes('image') || modelForm.supportsVision) computedTags.push('首尾帧');
     } else {
       computedTags.push('向量化');
     }
 
-    upsertModel({
-      ...modelForm,
-      id: modelForm.id.trim(),
-      alias: modelForm.alias.trim() || modelForm.id.trim(),
-      maxResponseTokens: modelForm.type === '语言模型' ? modelForm.maxResponseTokens : 0,
-      maxTemperature: modelForm.type === '语言模型' ? modelForm.maxTemperature : 1.0,
-      supportsTools: modelForm.type === '语言模型' ? modelForm.supportsTools : false,
-      supportsJsonMode: modelForm.type === '语言模型' ? modelForm.supportsJsonMode : false,
-      defaultSystemPrompt: modelForm.type === '语言模型' ? modelForm.defaultSystemPrompt : '',
-      tags: computedTags.length > 0 ? computedTags : modelForm.tags,
-    });
-    toast.success(isEditingModel ? '模型参数已更新' : '已新增模型配置');
+    upsertModel(
+      normalizeModelConfig({
+        ...modelForm,
+        id: modelForm.id.trim(),
+        alias: modelForm.alias.trim() || modelForm.id.trim(),
+        isOpenSource: Boolean(modelForm.isOpenSource),
+        maxResponseTokens: modelForm.type === '语言模型' ? modelForm.maxResponseTokens : 0,
+        maxTemperature: modelForm.type === '语言模型' ? modelForm.maxTemperature : 1.0,
+        supportsTools: modelForm.type === '语言模型' ? Boolean(caps.functionCalling) : false,
+        supportsVision: caps.inputModalities.includes('image'),
+        supportsJsonMode: modelForm.type === '语言模型' ? Boolean(caps.structuredOutputs) : false,
+        capabilities: caps,
+        hyperparametersEnabled: modelForm.hyperparametersEnabled !== false,
+        hyperparameters: cleanedHyperparams,
+        defaultSystemPrompt: modelForm.type === '语言模型' ? modelForm.defaultSystemPrompt : '',
+        tags: computedTags.length > 0 ? computedTags : modelForm.tags,
+      })
+    );
+    toast.success(isEditingModel ? '模型配置与调用超参数已更新' : '已新增模型配置');
     setModelDrawerOpen(false);
+  };
+
+  const handleApplyChannelBatchSync = (
+    syncedModels: ModelConfig[],
+    bindNewModelIdsToChannel: string[]
+  ) => {
+    if (!syncModalChannel) return;
+    const channelId = syncModalChannel.id;
+    updateDb((prev) => {
+      const modelMap = new Map(prev.models.map((m) => [m.id.toLowerCase(), m]));
+      for (const sm of syncedModels) {
+        modelMap.set(sm.id.toLowerCase(), normalizeModelConfig(sm));
+      }
+      const nextModels = Array.from(modelMap.values());
+      const nextChannels = prev.channels.map((ch) => {
+        if (ch.id !== channelId) return ch;
+        const mergedIds = Array.from(new Set([...ch.models, ...bindNewModelIdsToChannel]));
+        return { ...ch, models: mergedIds };
+      });
+      return {
+        ...prev,
+        models: nextModels,
+        channels: nextChannels,
+      };
+    });
   };
 
   const openCreateChannel = () => {
@@ -285,7 +547,7 @@ export function ModelManagementView() {
     setChannelDrawerOpen(true);
   };
 
-  const handleSaveChannel = () => {
+  const handleSaveChannel = async () => {
     const errs: Record<string, string> = {};
     if (!channelForm.name.trim()) errs.name = '请输入渠道名称';
     if (channelForm.models.length === 0) errs.models = '请至少挂载一个模型';
@@ -307,32 +569,72 @@ export function ModelManagementView() {
     const targetChannelId =
       editingChannelId || db.channels.reduce((max, c) => Math.max(max, c.id), 0) + 1;
 
-    upsertChannel({
-      id: editingChannelId || undefined,
+    const cleanRawKey = channelForm.rawApiKey.trim();
+    const channelPayload: ModelProviderChannel = {
+      id: targetChannelId,
       name: channelForm.name.trim(),
       provider: channelForm.provider,
       status: channelForm.status,
       priority: channelForm.priority,
-      models: channelForm.models,
+      models: channelForm.models.map((m) => m.trim()).filter(Boolean),
       proxyUrl: channelForm.proxyUrl.trim(),
-      apiKeyMasked: maskKey(channelForm.rawApiKey, channelForm.apiKeyMasked),
-      hasApiKey: Boolean(channelForm.rawApiKey.trim() || channelForm.hasApiKey),
-    });
+      apiKeyMasked: maskKey(cleanRawKey, channelForm.apiKeyMasked),
+      hasApiKey: Boolean(cleanRawKey || channelForm.hasApiKey),
+    };
 
-    if (channelForm.rawApiKey.trim()) {
-      setTimeout(() => {
-        void saveChannelSecret(runtimeMode, targetChannelId, channelForm.rawApiKey.trim());
-      }, 250);
+    setSavingChannel(true);
+    try {
+      // 原子化保存渠道密钥：生产模式携带完整 channel 快照避免 /api/db 防抖竞态导致 404 丢密钥
+      if (cleanRawKey) {
+        const secretRes = await saveChannelSecret(
+          runtimeMode,
+          targetChannelId,
+          cleanRawKey,
+          channelPayload
+        );
+        if (!secretRes.ok) {
+          toast.error(secretRes.error || '渠道密钥保存失败，请检查权限或重试');
+          return;
+        }
+        if (secretRes.apiKeyMasked) {
+          channelPayload.apiKeyMasked = secretRes.apiKeyMasked;
+        }
+        channelPayload.hasApiKey = true;
+      }
+
+      upsertChannel({
+        id: targetChannelId,
+        name: channelPayload.name,
+        provider: channelPayload.provider,
+        status: channelPayload.status,
+        priority: channelPayload.priority,
+        models: channelPayload.models,
+        proxyUrl: channelPayload.proxyUrl,
+        apiKeyMasked: channelPayload.apiKeyMasked,
+        hasApiKey: channelPayload.hasApiKey,
+      });
+
+      toast.success(
+        cleanRawKey
+          ? editingChannelId
+            ? '模型渠道与 API 密钥已安全保存生效'
+            : '新模型渠道与 API 密钥已挂载生效'
+          : editingChannelId
+            ? '模型渠道配置已更新'
+            : '新模型渠道已挂载生效'
+      );
+      setChannelDrawerOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存模型渠道失败');
+    } finally {
+      setSavingChannel(false);
     }
-
-    toast.success(editingChannelId ? '模型渠道配置已更新' : '新模型渠道已挂载生效');
-    setChannelDrawerOpen(false);
   };
 
   const handlePingChannel = async (ch: ModelProviderChannel) => {
     setTestingChannelId(ch.id);
     try {
-      const res = await testChannelLatency(runtimeMode, ch.id);
+      const res = await testChannelLatency(runtimeMode, ch.id, ch);
       updateDb((prev) => ({
         ...prev,
         channels: prev.channels.map((c) =>
@@ -345,7 +647,8 @@ export function ModelManagementView() {
             : c
         ),
       }));
-      toast.success(res.message);
+      if (res.ok) toast.success(res.message);
+      else toast.error(res.message);
     } catch {
       toast.error('渠道探活失败');
     } finally {
@@ -416,6 +719,18 @@ export function ModelManagementView() {
                 </option>
               ))}
             </select>
+            <select
+              value={openSourceFilter}
+              onChange={(e) => {
+                setOpenSourceFilter(e.target.value as '' | 'open' | 'closed');
+                setPage(1);
+              }}
+              className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
+            >
+              <option value="">开源/闭源全部</option>
+              <option value="open">仅开源模型</option>
+              <option value="closed">仅闭源模型</option>
+            </select>
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -429,16 +744,17 @@ export function ModelManagementView() {
                 className="h-8 pl-8 pr-3 w-52 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
               />
             </div>
-            {(providerFilter || typeFilter || searchText) && (
+            {(providerFilter || typeFilter || openSourceFilter || searchText) && (
               <button
                 type="button"
                 onClick={() => {
                   setProviderFilter('');
                   setTypeFilter('');
+                  setOpenSourceFilter('');
                   setSearchText('');
                   setPage(1);
                 }}
-                className="h-8 px-2.5 text-xs text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
+                className="h-8 px-2.5 text-xs text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw size={13} /> 重置
               </button>
@@ -492,11 +808,29 @@ export function ModelManagementView() {
                   return (
                     <tr key={m.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5">
-                        <div className="font-mono text-xs font-semibold text-slate-900">{m.id}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">{m.alias}</div>
+                        <div className="flex items-center gap-2">
+                          <ProviderIcon provider={m.provider} size={18} />
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs font-semibold text-slate-900">{m.id}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                  m.isOpenSource
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {m.isOpenSource ? '开源' : '闭源'}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5">{m.alias}</div>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-700 whitespace-nowrap">
-                        <div>{m.provider}</div>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>{m.provider}</span>
+                        </div>
                         <div className="text-[11px] text-slate-400 mt-0.5">{m.type}</div>
                       </td>
                       <td className="px-4 py-3.5 text-xs whitespace-nowrap tabular-nums">
@@ -565,75 +899,120 @@ export function ModelManagementView() {
               <thead className="bg-slate-50 sticky top-0 z-10">
                 <tr>
                   <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">模型 ID / 特性</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">提供商</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">模型类型</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">核心规格</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">启用状态</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-slate-500">提供商</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-slate-500">属性 / 类型</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-slate-500">规格 / 调用超参</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-slate-500">启用状态</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-slate-500">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {pagedModels.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3.5">
-                      <div className="font-mono text-xs font-semibold text-slate-900">{m.id}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {m.alias}
-                        {m.tags.length > 0 && <span className="text-slate-400 ml-2">· {m.tags.join(' / ')}</span>}
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-700 whitespace-nowrap">{m.provider}</td>
-                    <td className="px-5 py-3.5 text-xs text-slate-700 whitespace-nowrap">{m.type}</td>
-                    <td className="px-5 py-3.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                      {formatModelSpec(m)}
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={m.enabled}
-                        onClick={() => {
-                          toggleModelEnabled(m.id);
-                          toast.success(`${m.id} 已${m.enabled ? '禁用' : '启用'}`);
-                        }}
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                          m.enabled ? 'bg-blue-600' : 'bg-slate-300'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                            m.enabled ? 'translate-x-[18px]' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs space-x-3 whitespace-nowrap">
-                      {m.enabled && (
+                {pagedModels.map((m) => {
+                  const hpCount = (m.hyperparameters || []).filter((h) => h.key.trim()).length;
+                  return (
+                    <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <ProviderIcon provider={m.provider} size={18} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono text-xs font-semibold text-slate-900">{m.id}</span>
+                              {m.metadataSync && (
+                                <span
+                                  title={`基础信息上次由渠道「${m.metadataSync.channelName}」同步于 ${m.metadataSync.syncedAt}`}
+                                  className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px]"
+                                >
+                                  渠道同步
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {m.alias}
+                              {m.tags.length > 0 && <span className="text-slate-400 ml-2">· {m.tags.join(' / ')}</span>}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-700 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <ProviderIcon provider={m.provider} size={15} />
+                          <span>{m.provider}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-700 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                              m.isOpenSource
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {m.isOpenSource ? '开源' : '闭源'}
+                          </span>
+                          <span>{m.type}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <div>{formatModelSpec(m)}</div>
+                        <div className="text-[11px] mt-0.5">
+                          {m.hyperparametersEnabled === false ? (
+                            <span className="text-slate-400">超参已禁用（{hpCount}）</span>
+                          ) : hpCount > 0 ? (
+                            <span className="text-blue-600">调用超参 {hpCount} 项生效</span>
+                          ) : (
+                            <span className="text-slate-400">默认调用超参</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleLaunchModelEval(m)}
-                          className="text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 cursor-pointer"
+                          role="switch"
+                          aria-checked={m.enabled}
+                          onClick={() => {
+                            toggleModelEnabled(m.id);
+                            toast.success(`${m.id} 已${m.enabled ? '禁用' : '启用'}`);
+                          }}
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
+                            m.enabled ? 'bg-blue-600' : 'bg-slate-300'
+                          }`}
                         >
-                          <ClipboardCheck size={14} /> 评测
+                          <span
+                            className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                              m.enabled ? 'translate-x-[18px]' : 'translate-x-1'
+                            }`}
+                          />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openEditModel(m)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Edit2 size={14} /> 编辑参数
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteModelId(m.id)}
-                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 size={14} /> 删除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs space-x-3 whitespace-nowrap">
+                        {m.enabled && (
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchModelEval(m)}
+                            className="text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ClipboardCheck size={14} /> 评测
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditModel(m)}
+                          className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit2 size={14} /> 编辑参数
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteModelId(m.id)}
+                          className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={14} /> 删除
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -668,10 +1047,27 @@ export function ModelManagementView() {
                   <tr key={c.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5 font-mono text-xs text-slate-500 tabular-nums">#{c.id}</td>
                     <td className="px-5 py-3.5">
-                      <div className="font-medium text-slate-900">{c.name}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-900">{c.name}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${
+                            c.hasApiKey
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200/80'
+                          }`}
+                        >
+                          <KeyRound size={10} />
+                          {c.hasApiKey ? '已配密钥' : '未配密钥'}
+                        </span>
+                      </div>
                       <div className="font-mono text-[11px] text-slate-400 truncate max-w-[240px]">{c.proxyUrl}</div>
                     </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-700 whitespace-nowrap">{c.provider}</td>
+                    <td className="px-5 py-3.5 text-xs text-slate-700 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <ProviderIcon provider={c.provider} size={16} />
+                        <span>{c.provider}</span>
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5 text-xs text-slate-600 max-w-[240px]">
                       <div className="font-mono truncate" title={c.models.join(', ')}>
                         {c.models.slice(0, 2).join(', ')}
@@ -690,7 +1086,7 @@ export function ModelManagementView() {
                             upsertChannel({ ...c, status: nextStatus });
                             toast.success(`渠道「${c.name}」已${nextStatus === 'enabled' ? '启用' : '停用'}`);
                           }}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
                             c.status === 'enabled' ? 'bg-blue-600' : 'bg-slate-300'
                           }`}
                         >
@@ -714,7 +1110,7 @@ export function ModelManagementView() {
                           <button
                             type="button"
                             onClick={() => adjustChannelPriority(c.id, 1)}
-                            className="px-1 py-0.5 text-slate-500 hover:text-blue-600"
+                            className="px-1 py-0.5 text-slate-500 hover:text-blue-600 cursor-pointer"
                             aria-label="提高优先级"
                           >
                             <ChevronUp size={11} />
@@ -722,7 +1118,7 @@ export function ModelManagementView() {
                           <button
                             type="button"
                             onClick={() => adjustChannelPriority(c.id, -1)}
-                            className="px-1 py-0.5 text-slate-500 hover:text-blue-600 border-t border-slate-200"
+                            className="px-1 py-0.5 text-slate-500 hover:text-blue-600 border-t border-slate-200 cursor-pointer"
                             aria-label="降低优先级"
                           >
                             <ChevronDown size={11} />
@@ -733,23 +1129,30 @@ export function ModelManagementView() {
                     <td className="px-5 py-3.5 text-xs space-x-3 whitespace-nowrap">
                       <button
                         type="button"
+                        onClick={() => setSyncModalChannel(c)}
+                        className="text-blue-600 hover:text-blue-700 font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CloudDownload size={13} /> 拉取模型
+                      </button>
+                      <button
+                        type="button"
                         disabled={testingChannelId === c.id}
                         onClick={() => handlePingChannel(c)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 disabled:opacity-50"
+                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                       >
                         <Activity size={13} /> {testingChannelId === c.id ? '探活中...' : '测速'}
                       </button>
                       <button
                         type="button"
                         onClick={() => openEditChannel(c)}
-                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1"
+                        className="text-slate-600 hover:text-blue-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Edit2 size={14} /> 配置
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteChannelId(c.id)}
-                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1"
+                        className="text-slate-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 size={14} /> 删除
                       </button>
@@ -867,20 +1270,68 @@ export function ModelManagementView() {
       {modelDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div className="absolute inset-0 bg-slate-900/35" onClick={() => setModelDrawerOpen(false)} />
-          <div className="relative w-full max-w-[520px] bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
+          <div className="relative w-full max-w-[600px] bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                {isEditingModel ? `编辑模型参数 · ${modelForm.id}` : '新增底层模型'}
-              </h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <ProviderIcon provider={modelForm.provider} size={18} />
+                <h3 className="text-sm font-semibold text-slate-900 truncate">
+                  {isEditingModel ? `编辑模型配置 · ${modelForm.id}` : '新增底层模型'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setModelDrawerOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+              {/* 从渠道一键拉取当前模型基础信息 */}
+              {db.channels.length > 0 && (
+                <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-blue-900 inline-flex items-center gap-1.5">
+                      <CloudDownload size={14} className="text-blue-600" />
+                      从供应商渠道拉取该模型基础信息
+                    </span>
+                    {modelForm.metadataSync && (
+                      <span className="text-[10px] text-blue-700 font-mono">
+                        上次同步：{modelForm.metadataSync.channelName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={singleSyncChannelId}
+                      onChange={(e) => setSingleSyncChannelId(Number(e.target.value))}
+                      className="flex-1 h-8 px-2.5 text-xs bg-white border border-blue-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
+                    >
+                      {sortedChannels.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          #{c.id} {c.name}（{c.provider}）
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={singleSyncing}
+                      onClick={() => void handlePullSingleModelMetadata()}
+                      className="h-8 px-3 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-md inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+                    >
+                      <CloudDownload size={13} />
+                      {singleSyncing ? '拉取中...' : '拉取并填充'}
+                    </button>
+                  </div>
+                  {modelForm.metadataSync && (
+                    <div className="text-[11px] text-blue-800/80">
+                      当前配置曾于 <span className="font-mono">{modelForm.metadataSync.syncedAt}</span> 由渠道「
+                      <strong>{modelForm.metadataSync.channelName}</strong>」同步，拉取后您仍可手动覆盖任意字段。
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   <span className="text-red-500 mr-1">*</span>模型 ID（上游请求 model 字段）
@@ -889,7 +1340,7 @@ export function ModelManagementView() {
                   disabled={isEditingModel}
                   value={modelForm.id}
                   onChange={(e) => setModelForm({ ...modelForm, id: e.target.value })}
-                  placeholder="例如：gpt-4o / claude-3-7-sonnet"
+                  placeholder="例如：gpt-4o / claude-3-7-sonnet / qwen2.5-72b-instruct"
                   className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50 focus:outline-none focus:border-blue-600"
                 />
                 {modelErrors.id && <p className="text-xs text-red-600 mt-1">{modelErrors.id}</p>}
@@ -898,23 +1349,26 @@ export function ModelManagementView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">模型提供商</label>
-                  <select
-                    value={modelForm.provider}
-                    onChange={(e) => setModelForm({ ...modelForm, provider: e.target.value })}
-                    className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg"
-                  >
-                    {PROVIDERS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center gap-2">
+                    <ProviderIcon provider={modelForm.provider} size={20} />
+                    <select
+                      value={modelForm.provider}
+                      onChange={(e) => setModelForm({ ...modelForm, provider: e.target.value })}
+                      className="flex-1 h-9 px-2.5 text-sm bg-white border border-slate-200 rounded-lg"
+                    >
+                      {PROVIDERS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">模型类型</label>
                   <select
                     value={modelForm.type}
-                    onChange={(e) => setModelForm({ ...modelForm, type: e.target.value as ModelType })}
+                    onChange={(e) => handleModelTypeChange(e.target.value as ModelType)}
                     className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg"
                   >
                     {MODEL_TYPES.map((t) => (
@@ -924,6 +1378,40 @@ export function ModelManagementView() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* 必填项：模型是否开源（默认闭源） */}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <span className="text-red-500 mr-1">*</span>模型是否开源（用于模型部署、微调训练等下级准入校验）
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setModelForm({ ...modelForm, isOpenSource: false })}
+                    className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                      !modelForm.isOpenSource
+                        ? 'border-blue-600 bg-blue-50/70 text-blue-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">闭源模型（默认）</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">仅支持 API 渠道调用，不可私有化部署或微调</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModelForm({ ...modelForm, isOpenSource: true })}
+                    className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                      modelForm.isOpenSource
+                        ? 'border-emerald-600 bg-emerald-50/70 text-emerald-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">开源模型</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">允许权重拉取、私有算力部署与 LoRA/SFT 训练</div>
+                  </button>
+                </div>
+                {modelErrors.isOpenSource && <p className="text-xs text-red-600 mt-1">{modelErrors.isOpenSource}</p>}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -945,96 +1433,12 @@ export function ModelManagementView() {
                 </div>
               </div>
 
-              {/* 按模型类型严格渲染真实领域参数（杜绝生图/语音/向量模型出现温度或 Function Calling） */}
+              {/* 规格参数 */}
               {modelForm.type === '语言模型' && (
-                <>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        <span className="text-red-500 mr-1">*</span>最大上下文
-                      </label>
-                      <input
-                        type="number"
-                        value={modelForm.maxContext}
-                        onChange={(e) => setModelForm({ ...modelForm, maxContext: Number(e.target.value) })}
-                        className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
-                      />
-                      {modelErrors.maxContext && <p className="text-xs text-red-600 mt-1">{modelErrors.maxContext}</p>}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        <span className="text-red-500 mr-1">*</span>最大响应 Tokens
-                      </label>
-                      <input
-                        type="number"
-                        value={modelForm.maxResponseTokens}
-                        onChange={(e) => setModelForm({ ...modelForm, maxResponseTokens: Number(e.target.value) })}
-                        className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
-                      />
-                      {modelErrors.maxResponseTokens && (
-                        <p className="text-xs text-red-600 mt-1">{modelErrors.maxResponseTokens}</p>
-                      )}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">最大温度上限</label>
-                      <input
-                        type="number"
-                        step={0.1}
-                        min={0}
-                        max={2}
-                        value={modelForm.maxTemperature}
-                        onChange={(e) => setModelForm({ ...modelForm, maxTemperature: Number(e.target.value) })}
-                        className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                    {[
-                      { key: 'supportsTools', label: '支持工具调用 (Function Calling)' },
-                      { key: 'supportsVision', label: '支持多模态图片识别 (Vision)' },
-                      { key: 'supportsJsonMode', label: '支持结构化 JSON 输出模式' },
-                    ].map((item) => {
-                      const val = (modelForm as any)[item.key] as boolean;
-                      return (
-                        <div key={item.key} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
-                          <span className="text-slate-700">{item.label}</span>
-                          <button
-                            type="button"
-                            onClick={() => setModelForm({ ...modelForm, [item.key]: !val })}
-                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                              val ? 'bg-blue-600' : 'bg-slate-300'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                                val ? 'translate-x-[18px]' : 'translate-x-1'
-                              }`}
-                            />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">默认系统提示词 (System Prompt)</label>
-                    <textarea
-                      rows={4}
-                      value={modelForm.defaultSystemPrompt}
-                      onChange={(e) => setModelForm({ ...modelForm, defaultSystemPrompt: e.target.value })}
-                      placeholder="可选，调用该底层语言模型时附带的默认系统设定"
-                      className="w-full p-3 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                </>
-              )}
-
-              {(modelForm.type === '生图模型' || modelForm.type === '视频模型') && (
-                <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      <span className="text-red-500 mr-1">*</span>最大提示词长度（字符数）
+                      <span className="text-red-500 mr-1">*</span>最大上下文
                     </label>
                     <input
                       type="number"
@@ -1042,32 +1446,42 @@ export function ModelManagementView() {
                       onChange={(e) => setModelForm({ ...modelForm, maxContext: Number(e.target.value) })}
                       className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
                     />
+                    {modelErrors.maxContext && <p className="text-xs text-red-600 mt-1">{modelErrors.maxContext}</p>}
                   </div>
-                  <div className="border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center justify-between text-xs">
-                    <span className="text-slate-700">
-                      {modelForm.type === '生图模型' ? '支持参考图输入（图生图 / 风格参考）' : '支持首尾帧参考图（图生视频 I2V）'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setModelForm({ ...modelForm, supportsVision: !modelForm.supportsVision })}
-                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                        modelForm.supportsVision ? 'bg-blue-600' : 'bg-slate-300'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                          modelForm.supportsVision ? 'translate-x-[18px]' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      <span className="text-red-500 mr-1">*</span>最大响应 Tokens
+                    </label>
+                    <input
+                      type="number"
+                      value={modelForm.maxResponseTokens}
+                      onChange={(e) => setModelForm({ ...modelForm, maxResponseTokens: Number(e.target.value) })}
+                      className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
+                    />
+                    {modelErrors.maxResponseTokens && (
+                      <p className="text-xs text-red-600 mt-1">{modelErrors.maxResponseTokens}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">最大温度上限</label>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      max={2}
+                      value={modelForm.maxTemperature}
+                      onChange={(e) => setModelForm({ ...modelForm, maxTemperature: Number(e.target.value) })}
+                      className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
+                    />
                   </div>
                 </div>
               )}
 
-              {modelForm.type === '语音模型' && (
+              {modelForm.type !== '语言模型' && (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    <span className="text-red-500 mr-1">*</span>单次最大合成文本长度（字符数）
+                    <span className="text-red-500 mr-1">*</span>
+                    {modelForm.type === '向量模型' ? '最大输入 Tokens' : '最大提示词 / 文本长度（字符数）'}
                   </label>
                   <input
                     type="number"
@@ -1075,22 +1489,108 @@ export function ModelManagementView() {
                     onChange={(e) => setModelForm({ ...modelForm, maxContext: Number(e.target.value) })}
                     className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
                   />
+                  {modelErrors.maxContext && <p className="text-xs text-red-600 mt-1">{modelErrors.maxContext}</p>}
                 </div>
               )}
 
-              {modelForm.type === '向量模型' && (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      <span className="text-red-500 mr-1">*</span>最大输入 Tokens
-                    </label>
-                    <input
-                      type="number"
-                      value={modelForm.maxContext}
-                      onChange={(e) => setModelForm({ ...modelForm, maxContext: Number(e.target.value) })}
-                      className="w-full h-9 px-3 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
-                    />
+              {/* 结构化模型能力（输入模态 / 输出模态 / 高级特性） */}
+              <div className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/40">
+                <div className="text-xs font-semibold text-slate-800">模型功能与多模态能力声明</div>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-500">支持输入模态</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {INPUT_MODALITY_OPTIONS.map((opt) => {
+                      const active = (modelForm.capabilities?.inputModalities || ['text']).includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => toggleInputModality(opt.id)}
+                          className={`px-2.5 py-1 rounded-md text-xs border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-blue-600 border-blue-600 text-white font-medium'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-500">支持输出模态</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {OUTPUT_MODALITY_OPTIONS.map((opt) => {
+                      const active = (modelForm.capabilities?.outputModalities || ['text']).includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => toggleOutputModality(opt.id)}
+                          className={`px-2.5 py-1 rounded-md text-xs border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-600 text-white font-medium'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {modelForm.type === '语言模型' && (
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+                    <div className="text-[11px] text-slate-500">高级推理特性</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CAPABILITY_FEATURE_OPTIONS.map((opt) => {
+                        const active = Boolean(modelForm.capabilities?.[opt.key]);
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => toggleCapabilityFeature(opt.key)}
+                            className={`px-2.5 py-1 rounded-md text-xs border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-slate-900 border-slate-900 text-white font-medium'
+                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 可折叠模型调用超参数编辑器 */}
+              <ModelHyperparamEditor
+                modelType={modelForm.type}
+                enabled={modelForm.hyperparametersEnabled !== false}
+                items={modelForm.hyperparameters || []}
+                onChangeEnabled={(nextEnabled) =>
+                  setModelForm((prev) => ({ ...prev, hyperparametersEnabled: nextEnabled }))
+                }
+                onChangeItems={(nextItems) =>
+                  setModelForm((prev) => ({ ...prev, hyperparameters: nextItems }))
+                }
+              />
+
+              {modelForm.type === '语言模型' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">默认系统提示词 (System Prompt)</label>
+                  <textarea
+                    rows={3}
+                    value={modelForm.defaultSystemPrompt}
+                    onChange={(e) => setModelForm({ ...modelForm, defaultSystemPrompt: e.target.value })}
+                    placeholder="可选，调用该底层语言模型时附带的默认系统设定"
+                    className="w-full p-3 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
                 </div>
               )}
             </div>
@@ -1099,14 +1599,14 @@ export function ModelManagementView() {
               <button
                 type="button"
                 onClick={() => setModelDrawerOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="button"
                 onClick={handleSaveModel}
-                className="px-5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                className="px-5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
               >
                 保存模型配置
               </button>
@@ -1223,6 +1723,7 @@ export function ModelManagementView() {
                           }
                           className="accent-blue-600"
                         />
+                        <ProviderIcon provider={m.provider} size={14} />
                         <span className="font-mono truncate">{m.id}</span>
                       </label>
                     );
@@ -1255,22 +1756,101 @@ export function ModelManagementView() {
                   placeholder={channelForm.apiKeyMasked || '输入上游渠道 API Key'}
                   className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
                 />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {runtimeMode === 'production'
+                    ? '密钥将与渠道配置同步原子落盘至服务端加密密钥库，不会暴露在前端状态中。'
+                    : 'Demo 模式下密钥仅保存在当前浏览器本地隔离存储，用于优先发起真实上游调用。'}
+                </p>
               </div>
             </div>
-            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              {editingChannelId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const existing = db.channels.find((c) => c.id === editingChannelId);
+                    if (existing) {
+                      setChannelDrawerOpen(false);
+                      setSyncModalChannel(existing);
+                    }
+                  }}
+                  className="px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CloudDownload size={13} />
+                  拉取模型基础信息
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setChannelDrawerOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={savingChannel}
+                  onClick={() => void handleSaveChannel()}
+                  className="px-5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {savingChannel ? '保存中...' : '保存渠道'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 渠道批量拉取模型基础信息弹窗 */}
+      {syncModalChannel && (
+        <ModelMetadataSyncModal
+          channel={syncModalChannel}
+          existingModels={normalizedModels}
+          runtimeMode={runtimeMode}
+          onApplySyncedModels={handleApplyChannelBatchSync}
+          onClose={() => setSyncModalChannel(null)}
+        />
+      )}
+
+      {/* 单模型同步冲突二次确认弹窗 */}
+      {pendingSingleSync && (
+        <div className="fixed inset-0 z-[75] bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+              <h4 className="text-sm font-semibold text-slate-900">确认覆盖已有渠道同步信息？</h4>
+            </div>
+            <div className="p-5 space-y-2.5 text-xs text-slate-600 leading-relaxed">
+              <p>
+                模型 <span className="font-mono font-semibold text-slate-900">{pendingSingleSync.conflict.modelId}</span> 此前已通过渠道
+                <strong className="text-amber-700">「{pendingSingleSync.conflict.previousChannelName}」</strong>
+                同步过基础信息（同步时间：<span className="font-mono">{pendingSingleSync.conflict.previousSyncedAt}</span>）。
+              </p>
+              <p>
+                是否确认使用当前渠道 <strong className="text-blue-700">「{pendingSingleSync.channel.name}」</strong> 拉取的结果覆盖现有基础信息与调用超参数？覆盖后您仍可手动调整任意字段。
+              </p>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setChannelDrawerOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+                onClick={() => setPendingSingleSync(null)}
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="button"
-                onClick={handleSaveChannel}
-                className="px-5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                onClick={() => {
+                  applySingleRemoteMetadata(pendingSingleSync.remote, pendingSingleSync.channel);
+                  setPendingSingleSync(null);
+                }}
+                className="px-4 py-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
               >
-                保存渠道
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                确认覆盖填充
               </button>
             </div>
           </div>

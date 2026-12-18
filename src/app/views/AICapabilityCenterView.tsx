@@ -9,6 +9,9 @@ import {
 import type { AICapability, CapabilityCategory, CapabilityParamNode, ModelType, PromptPreset } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
+import { GroupedModelSelect } from '../components/models/GroupedModelSelect';
+import { ProviderIcon } from '../components/models/ProviderIcon';
+import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
 
 const CATEGORY_META: Record<
   CapabilityCategory,
@@ -56,10 +59,6 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
     [db.models, meta.modelType]
   );
 
-  // 检查某底模是否已挂载到至少一个启用中的供应商渠道
-  const isModelMountedOnEnabledChannel = (modelId: string) =>
-    db.channels.some((c) => c.status === 'enabled' && c.models.includes(modelId));
-
   const [queryText, setQueryText] = useState('');
   const [queryProvider, setQueryProvider] = useState('');
   const [page, setPage] = useState(1);
@@ -77,6 +76,19 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [deleteTarget, setDeleteTarget] = useState<AICapability | null>(null);
+
+  const selectedModelObj = useMemo(
+    () => db.models.find((m) => m.id === formData.baseModel) || null,
+    [db.models, formData.baseModel]
+  );
+
+  const selectedModelReadiness = useMemo(
+    () =>
+      selectedModelObj
+        ? getModelReadiness(selectedModelObj, db.channels, db.deployments || [])
+        : null,
+    [selectedModelObj, db.channels, db.deployments]
+  );
 
   const rows = useMemo(() => {
     return db.capabilities
@@ -346,7 +358,26 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
               <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
                 <td className="px-5 py-3.5 font-mono text-xs font-medium text-blue-700 whitespace-nowrap">{row.id}</td>
                 <td className="px-5 py-3.5 font-medium text-slate-900 whitespace-nowrap">{row.name}</td>
-                <td className="px-5 py-3.5 font-mono text-xs text-slate-700 whitespace-nowrap">{row.baseModel}</td>
+                <td className="px-5 py-3.5 font-mono text-xs text-slate-700 whitespace-nowrap">
+                  <div className="inline-flex items-center gap-1.5">
+                    <ProviderIcon provider={row.provider} size={15} />
+                    <span>{row.baseModel}</span>
+                    {(() => {
+                      const m = db.models.find((item) => item.id === row.baseModel);
+                      if (!m) return null;
+                      const rd = getModelReadiness(m, db.channels, db.deployments || []);
+                      if (rd.ready) return null;
+                      return (
+                        <span
+                          title={`${rd.reason}：${rd.suggestion}`}
+                          className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-sans"
+                        >
+                          未就绪
+                        </span>
+                      );
+                    })()}
+                  </div>
+                </td>
                 <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap">{row.provider}</td>
                 <td className="px-5 py-3.5 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
                   {row.enabledParams.length} 项
@@ -459,52 +490,51 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    <span className="text-red-500 mr-1">*</span>绑定 AI 底模
+                    <span className="text-red-500 mr-1">*</span>绑定 AI 底模（按模型渠道分组）
                   </label>
-                  <select
+                  <GroupedModelSelect
                     value={formData.baseModel}
-                    onChange={(e) => {
-                      const picked = db.models.find((m) => m.id === e.target.value);
+                    onChange={(modelId) => {
+                      const picked = db.models.find((m) => m.id === modelId);
                       setFormData((prev) => ({
                         ...prev,
-                        baseModel: picked?.id || '',
+                        baseModel: picked?.id || modelId,
                         provider: picked?.provider || '',
                         enabledParams: Array.from(new Set([...prev.enabledParams, ...requiredKeys])),
                       }));
                       setErrors({ ...errors, baseModel: '' });
                     }}
-                    className={`w-full h-9 px-3 text-sm bg-white border rounded-lg focus:outline-none focus:border-blue-600 ${
-                      errors.baseModel ? 'border-red-400' : 'border-slate-200'
-                    }`}
-                  >
-                    <option value="">请选择对应底模...</option>
-                    {enabledCompatibleModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.id} — {m.alias} ({m.provider})
-                      </option>
-                    ))}
-                    {isEditing &&
-                      formData.baseModel &&
-                      !enabledCompatibleModels.some((m) => m.id === formData.baseModel) && (
-                        <option value={formData.baseModel}>
-                          {formData.baseModel}（原绑定底模已被停用或移除）
-                        </option>
-                      )}
-                  </select>
+                    models={db.models}
+                    channels={db.channels}
+                    deployments={db.deployments || []}
+                    filterFn={(m) => m.type === meta.modelType && m.enabled}
+                    placeholder={`请选择已启用的${meta.modelType}底模...`}
+                    emptyText={`暂无已启用的${meta.modelType}，请先在「模型管理 → 模型配置」开启`}
+                  />
                   {errors.baseModel && <p className="text-xs text-red-600 mt-1">{errors.baseModel}</p>}
-                  {formData.baseModel &&
-                    !enabledCompatibleModels.some((m) => m.id === formData.baseModel) && (
-                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-1.5 mt-2">
-                        警告：当前绑定的底模已在「模型管理」中停用，请切换至其他已启用的底模。
-                      </p>
-                    )}
-                  {formData.baseModel &&
-                    enabledCompatibleModels.some((m) => m.id === formData.baseModel) &&
-                    !isModelMountedOnEnabledChannel(formData.baseModel) && (
-                      <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 mt-2">
-                        提示：该底模尚未挂载至任何启用中的「供应商渠道」，请前往模型管理挂载渠道后再对外放量。
-                      </p>
-                    )}
+                  {formData.baseModel && !enabledCompatibleModels.some((m) => m.id === formData.baseModel) && (
+                    <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-1.5 mt-2">
+                      前置依赖异常：当前绑定的底模已在「模型管理」中停用或移除，请切换至其他已启用的底模。
+                    </p>
+                  )}
+                  {selectedModelObj && selectedModelReadiness && !selectedModelReadiness.ready && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 mt-2">
+                      链路前置提醒：{selectedModelReadiness.reason}。{selectedModelReadiness.suggestion}
+                    </p>
+                  )}
+                  {selectedModelObj && (() => {
+                    const norm = normalizeModelConfig(selectedModelObj);
+                    const activeCount = norm.hyperparametersEnabled ? (norm.hyperparameters || []).length : 0;
+                    return (
+                      <div className="mt-2 px-3 py-1.5 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                        <span>
+                          底模属性：{norm.isOpenSource ? '开源模型' : '闭源模型'} · 默认推理超参数{' '}
+                          {norm.hyperparametersEnabled ? `${activeCount} 项生效` : '已禁用'}
+                        </span>
+                        <span className="font-mono text-slate-500">{norm.provider}</span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {formData.baseModel && (

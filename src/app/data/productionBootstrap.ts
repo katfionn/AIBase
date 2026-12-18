@@ -1,4 +1,5 @@
-import type { PlatformDatabase } from '../types/platform';
+import type { PlatformDatabase } from '../types/platform.ts';
+import { normalizeModelConfig } from '../utils/modelConfigRegistry.ts';
 
 function nowStr(): string {
   const d = new Date();
@@ -63,7 +64,9 @@ export function hydrateProductionDatabase(raw: Partial<PlatformDatabase>): Platf
     updatedAt: raw.updatedAt || base.updatedAt,
     users: Array.isArray(raw.users) && raw.users.length > 0 ? raw.users : base.users,
     notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
-    models: Array.isArray(raw.models) ? raw.models : [],
+    models: Array.isArray(raw.models)
+      ? raw.models.filter((m) => m && m.id).map((m) => normalizeModelConfig(m))
+      : [],
     channels: Array.isArray(raw.channels) ? raw.channels : [],
     capabilities: Array.isArray(raw.capabilities) ? raw.capabilities : [],
     presets: Array.isArray(raw.presets) ? raw.presets : [],

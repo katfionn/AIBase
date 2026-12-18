@@ -18,8 +18,17 @@ import {
 import { isAllowedLinuxHost, parseLinuxInspectOutput } from '../../server/linuxOps';
 import { createProductionBootstrapDatabase, hydrateProductionDatabase } from '../data/productionBootstrap';
 import { encryptJsonPayload, decryptJsonPayload } from '../../server/cryptoStore';
-import { isSafePublicHttpUrl, invokeRealUpstreamChat } from '../../server/prodEngines';
+import { isSafePublicHttpUrl, invokeRealUpstreamChat, resolveProductionRoute } from '../../server/prodEngines';
 import { executeDemoLocalApi } from '../services/demoLocalApiEngine';
+import {
+  MODEL_HYPERPARAM_REGISTRY,
+  applySyncedMetadataToModel,
+  buildActiveHyperparamPayload,
+  detectMetadataSyncConflict,
+  getModelReadiness,
+  normalizeModelConfig,
+  normalizeRemoteModelsCatalog,
+} from './modelConfigRegistry';
 import {
   maskConnectionUrl,
   resolveStorageConfigFromEnv,
@@ -934,6 +943,248 @@ test('runLocalDemoEvaluation executes all 5 new modalities (vision, image_gen, a
   assert.ok(diff.regressedCount >= 1);
   assert.ok(diff.scoreDelta < 0);
 });
+
+test('modelConfigRegistry deduplicates inference hyperparameters and builds active payloads accurately', () => {
+  const keys = MODEL_HYPERPARAM_REGISTRY.map((p) => p.key);
+  assert.equal(new Set(keys).size, keys.length, 'hyperparameter registry must have zero duplicate keys');
+  assert.ok(keys.length >= 40, 'should cover comprehensive cross-provider inference params');
+
+  const model = normalizeModelConfig({
+    id: 'gpt-4o-test',
+    alias: 'GPT-4o Test',
+    type: '语言模型',
+    provider: 'OpenAI',
+    maxContext: 128000,
+    maxResponseTokens: 4096,
+    costRule: '¥18 / 1M',
+    defaultSystemPrompt: '',
+    enabled: true,
+    isOpenSource: false,
+    tags: [],
+    hyperparametersEnabled: true,
+    hyperparameters: [
+      { id: 'hp_1', key: 'temperature', value: 0.4, valueType: 'number' },
+      { id: 'hp_2', key: 'max_tokens', value: 2048, valueType: 'integer' },
+      { id: 'hp_3', key: 'parallel_tool_calls', value: true, valueType: 'boolean' },
+      { id: 'hp_4', key: 'stop', value: ['END', '###'], valueType: 'string_array' },
+      { id: 'hp_5', key: 'x_custom_vendor_flag', value: 'turbo-v2', valueType: 'string' },
+    ],
+  });
+
+  const active = buildActiveHyperparamPayload(model);
+  assert.equal(active.temperature, 0.4);
+  assert.equal(active.max_tokens, 2048);
+  assert.equal(active.parallel_tool_calls, true);
+  assert.deepEqual(active.stop, ['END', '###']);
+  assert.equal(active.x_custom_vendor_flag, 'turbo-v2');
+
+  const withOverride = buildActiveHyperparamPayload(model, { temperature: 0.9 });
+  assert.equal(withOverride.temperature, 0.9);
+  assert.equal(withOverride.max_tokens, 2048);
+
+  const disabledPayload = buildActiveHyperparamPayload({ ...model, hyperparametersEnabled: false });
+  assert.deepEqual(disabledPayload, {});
+});
+
+test('legacy model migration defaults missing isOpenSource strictly to false in both Demo and Production', () => {
+  const seed = createSeedDatabase();
+  const legacyModel = {
+    id: 'legacy-custom-model',
+    alias: '旧版自定义模型',
+    type: '语言模型' as const,
+    provider: 'OpenAI' as const,
+    contextLength: '64K',
+    pricing: '¥10 / 1M',
+    enabled: true,
+  };
+
+  // Demo hydration
+  const hydratedDemo = hydratePlatformDatabase(
+    { ...seed, models: [legacyModel as unknown as PlatformDatabase['models'][number]] },
+    seed
+  );
+  const demoMigrated = hydratedDemo.models.find((m) => m.id === 'legacy-custom-model');
+  assert.ok(demoMigrated);
+  assert.equal(demoMigrated.isOpenSource, false, 'legacy Demo model without isOpenSource must default to false');
+
+  // Production hydration
+  const prodBase = createProductionBootstrapDatabase();
+  const hydratedProd = hydrateProductionDatabase({
+    ...prodBase,
+    models: [legacyModel as unknown as PlatformDatabase['models'][number]],
+  });
+  const prodMigrated = hydratedProd.models.find((m) => m.id === 'legacy-custom-model');
+  assert.ok(prodMigrated);
+  assert.equal(prodMigrated.isOpenSource, false, 'legacy Production model without isOpenSource must default to false');
+});
+
+test('channel metadata sync normalizes remote catalog, detects previous sync conflict, and computes model readiness', () => {
+  const remoteRaw = {
+    data: [
+      {
+        id: 'openai/gpt-4o',
+        name: 'GPT-4o (Synced)',
+        context_length: 128000,
+        architecture: {
+          input_modalities: ['text', 'image'],
+          output_modalities: ['text'],
+        },
+        supported_parameters: ['tools', 'structured_outputs', 'temperature'],
+        pricing: { prompt: '0.0000025', completion: '0.00001' },
+      },
+    ],
+  };
+
+  const normalized = normalizeRemoteModelsCatalog(remoteRaw, 'OpenRouter');
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].id, 'openai/gpt-4o');
+  assert.equal(normalized[0].maxContext, 128000);
+  assert.equal(normalized[0].capabilities.inputModalities.includes('image'), true);
+  assert.equal(normalized[0].capabilities.functionCalling, true);
+  assert.equal(normalized[0].capabilities.structuredOutputs, true);
+
+  const syncedOnce = applySyncedMetadataToModel(
+    normalizeModelConfig({
+      id: 'openai/gpt-4o',
+      alias: 'Old Alias',
+      type: '语言模型',
+      provider: 'OpenAI',
+      maxContext: 32000,
+      maxResponseTokens: 4096,
+      costRule: '待配置',
+      defaultSystemPrompt: '',
+      enabled: true,
+      isOpenSource: false,
+      tags: [],
+    }),
+    normalized[0],
+    { id: 1, name: 'OpenRouter 全球聚合主干', provider: 'OpenRouter' },
+    '2026-06-09 12:00:00'
+  );
+  assert.equal(syncedOnce.maxContext, 128000);
+  assert.equal(syncedOnce.metadataSync?.channelName, 'OpenRouter 全球聚合主干');
+
+  // Conflict detection: pulling again on a previously synced model MUST trigger conflict warning naming prior channel
+  const conflict = detectMetadataSyncConflict(syncedOnce, 2);
+  assert.equal(conflict.hasConflict, true);
+  assert.equal(conflict.previousSync?.channelName, 'OpenRouter 全球聚合主干');
+
+  // Never-synced model has no conflict
+  const freshConflict = detectMetadataSyncConflict(
+    normalizeModelConfig({
+      id: 'fresh-model',
+      alias: 'Fresh',
+      type: '语言模型',
+      provider: 'OpenAI',
+      maxContext: 64000,
+      maxResponseTokens: 4096,
+      costRule: '¥5 / 1M',
+      defaultSystemPrompt: '',
+      enabled: true,
+      isOpenSource: false,
+      tags: [],
+    }),
+    1
+  );
+  assert.equal(freshConflict.hasConflict, false);
+
+  // Readiness check: catches disabled, missing channel, missing API key, and ready
+  const baseM = normalizeModelConfig({
+    id: 'test-ready-llm',
+    alias: 'Test LLM',
+    type: '语言模型',
+    provider: 'OpenAI',
+    maxContext: 128000,
+    maxResponseTokens: 4096,
+    costRule: '¥5 / 1M',
+    defaultSystemPrompt: '',
+    enabled: true,
+    isOpenSource: false,
+    tags: [],
+  });
+  assert.equal(getModelReadiness({ ...baseM, enabled: false }, [], []).ready, false);
+  assert.equal(getModelReadiness(baseM, [], []).code, 'NO_CHANNEL');
+  assert.equal(
+    getModelReadiness(
+      baseM,
+      [
+        {
+          id: 1,
+          name: 'Ch1',
+          provider: 'OpenAI',
+          models: ['test-ready-llm'],
+          priority: 10,
+          status: 'enabled',
+          proxyUrl: 'https://api.openai.com/v1',
+          apiKeyMasked: '',
+          hasApiKey: false,
+        },
+      ],
+      []
+    ).code,
+    'MISSING_API_KEY'
+  );
+  assert.equal(
+    getModelReadiness(
+      baseM,
+      [
+        {
+          id: 1,
+          name: 'Ch1',
+          provider: 'OpenAI',
+          models: ['test-ready-llm'],
+          priority: 10,
+          status: 'enabled',
+          proxyUrl: 'https://api.openai.com/v1',
+          apiKeyMasked: 'sk-••••••••1234',
+          hasApiKey: true,
+        },
+      ],
+      []
+    ).ready,
+    true
+  );
+});
+
+test('resolveProductionRoute prefers channels with stored API keys and trims model ID whitespace', () => {
+  const db = createProductionBootstrapDatabase();
+  db.channels = [
+    {
+      id: 1,
+      name: '高优但无密钥渠道',
+      provider: 'OpenAI',
+      models: ['gpt-4o'],
+      priority: 99,
+      status: 'enabled',
+      proxyUrl: 'https://api.openai.com/v1',
+      apiKeyMasked: '',
+      hasApiKey: false,
+    },
+    {
+      id: 2,
+      name: '带真实密钥渠道',
+      provider: 'OpenRouter',
+      models: [' gpt-4o '],
+      priority: 10,
+      status: 'enabled',
+      proxyUrl: 'https://openrouter.ai/api/v1',
+      apiKeyMasked: 'sk-o••••••••cret',
+      hasApiKey: true,
+    },
+  ];
+  const route = resolveProductionRoute({
+    modelId: 'gpt-4o',
+    deployments: [],
+    computeNodes: [],
+    channels: db.channels,
+    channelSecrets: { '2': 'sk-or-live-secret' },
+    deploymentSecrets: {},
+  });
+  assert.equal(route.channelId, 2);
+  assert.equal(route.apiKey, 'sk-or-live-secret');
+  assert.equal(route.proxyUrl, 'https://openrouter.ai/api/v1');
+});
+
 
 
 

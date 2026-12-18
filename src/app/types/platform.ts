@@ -41,17 +41,59 @@ export interface NotificationChannel {
   };
 }
 
+export type ModelInputModality = 'text' | 'image' | 'audio' | 'video' | 'file';
+export type ModelOutputModality = 'text' | 'image' | 'audio' | 'video' | 'embedding' | 'rerank';
+
+export interface ModelCapabilities {
+  inputModalities: ModelInputModality[];
+  outputModalities: ModelOutputModality[];
+  functionCalling: boolean;
+  structuredOutputs: boolean;
+  reasoning: boolean;
+  streaming: boolean;
+  webSearch: boolean;
+  promptCaching: boolean;
+}
+
+export type ModelHyperparamValueType = 'number' | 'integer' | 'boolean' | 'enum' | 'string' | 'string_array' | 'json';
+
+export interface ModelHyperparamItem {
+  id: string;
+  key: string;
+  value: string | number | boolean | string[];
+  valueType?: ModelHyperparamValueType;
+  isCustom?: boolean;
+}
+
+export interface ModelMetadataSyncInfo {
+  channelId: number;
+  channelName: string;
+  provider: string;
+  syncedAt: string;
+  source: 'remote_api' | 'catalog_fallback';
+}
+
 export interface ModelConfig {
   id: string;
   provider: string;
   alias: string;
   type: ModelType;
+  /** 必填：模型是否开源（升级旧数据默认初始化为 false 闭源） */
+  isOpenSource: boolean;
   maxContext: number;
   maxResponseTokens: number;
   maxTemperature: number;
   supportsTools: boolean;
   supportsVision: boolean;
   supportsJsonMode: boolean;
+  /** 结构化多模态输入/输出与高级特性能力声明 */
+  capabilities?: ModelCapabilities;
+  /** 模型推理调用默认超参数（与模型训练超参数完全隔离） */
+  hyperparameters?: ModelHyperparamItem[];
+  /** 是否启用模型级推理超参数（false 时调用不注入上述超参数） */
+  hyperparametersEnabled?: boolean;
+  /** 模型基础信息最近一次从渠道拉取同步的来源记录（用于二次覆盖冲突提醒） */
+  metadataSync?: ModelMetadataSyncInfo;
   costRule: string;
   defaultSystemPrompt: string;
   enabled: boolean;

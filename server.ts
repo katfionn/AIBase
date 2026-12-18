@@ -57,6 +57,7 @@ import {
 } from './src/server/cryptoStore.ts';
 import {
   dispatchRealTrainingAction,
+  fetchRealUpstreamModelCatalog,
   invokeRealUpstreamAudio,
   invokeRealUpstreamChat,
   invokeRealUpstreamImageGen,
@@ -68,6 +69,7 @@ import {
   sendRealNotification,
   type UpstreamChatContent,
 } from './src/server/prodEngines.ts';
+import { buildActiveHyperparamPayload } from './src/app/utils/modelConfigRegistry.ts';
 import {
   ProductionStorageManager,
   testExternalStorageConnection,
@@ -758,7 +760,26 @@ async function startServer() {
     if (!incoming || !Array.isArray(incoming.capabilities) || !Array.isArray(incoming.businessLines)) {
       return res.status(400).json({ error: '无效的数据结构' });
     }
-    saveDb(hydrateProductionDatabase(incoming));
+    const hydrated = hydrateProductionDatabase(incoming);
+    // 生产态以服务端加密秘钥库为唯一可信源同步 hasApiKey，防止前端状态与服务端密钥不同步造成误导
+    hydrated.channels = hydrated.channels.map((ch) => {
+      const hasRealSecret = Boolean(secretStore.channels[String(ch.id)]?.trim());
+      const isSelfHosted =
+        ch.provider === '自建集群' &&
+        (hydrated.deployments || []).some((d) => d.mountedChannelId === ch.id);
+      return {
+        ...ch,
+        hasApiKey: hasRealSecret || isSelfHosted,
+        apiKeyMasked: hasRealSecret
+          ? ch.apiKeyMasked && ch.apiKeyMasked !== '未配置密钥'
+            ? ch.apiKeyMasked
+            : maskSecret(secretStore.channels[String(ch.id)])
+          : isSelfHosted
+            ? ch.apiKeyMasked || 'self-hosted'
+            : '未配置密钥',
+      };
+    });
+    saveDb(hydrated);
     res.json({ ok: true, updatedAt: dbCache.updatedAt });
   });
 
@@ -809,25 +830,94 @@ async function startServer() {
     res.json(result);
   });
 
-  // 渠道密钥加密存储 & 真实上游探活
+  // 渠道密钥加密存储（支持随请求原子补齐新创建渠道，彻底消除与 PUT /api/db 的竞态丢失）
   app.post('/api/channels/:id/secret', requireAuth, (req, res) => {
     const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: '无效的渠道 ID' });
     const apiKey = String(req.body?.apiKey || '').trim();
     if (!apiKey) return res.status(400).json({ error: 'API Key 不能为空' });
-    const ch = dbCache.channels.find((c) => c.id === id);
-    if (!ch) return res.status(404).json({ error: '渠道不存在' });
+
+    const masked = maskSecret(apiKey);
+    const incomingChannel = req.body?.channel as
+      | Partial<import('./src/app/types/platform.ts').ModelProviderChannel>
+      | undefined;
+
+    let nextChannels = dbCache.channels;
+    const exists = dbCache.channels.some((c) => c.id === id);
+    if (exists) {
+      nextChannels = dbCache.channels.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              ...(incomingChannel
+                ? {
+                    name: incomingChannel.name || c.name,
+                    provider: incomingChannel.provider || c.provider,
+                    status: incomingChannel.status || c.status,
+                    priority: typeof incomingChannel.priority === 'number' ? incomingChannel.priority : c.priority,
+                    models: Array.isArray(incomingChannel.models) ? incomingChannel.models : c.models,
+                    proxyUrl: incomingChannel.proxyUrl || c.proxyUrl,
+                  }
+                : {}),
+              apiKeyMasked: masked,
+              hasApiKey: true,
+            }
+          : c
+      );
+    } else if (incomingChannel && incomingChannel.name && incomingChannel.proxyUrl) {
+      nextChannels = [
+        {
+          id,
+          name: String(incomingChannel.name).trim(),
+          provider: String(incomingChannel.provider || 'OpenAI'),
+          status: incomingChannel.status === 'disabled' ? 'disabled' : 'enabled',
+          priority: typeof incomingChannel.priority === 'number' ? incomingChannel.priority : 5,
+          models: Array.isArray(incomingChannel.models) ? incomingChannel.models : [],
+          proxyUrl: String(incomingChannel.proxyUrl).trim(),
+          apiKeyMasked: masked,
+          hasApiKey: true,
+        },
+        ...dbCache.channels,
+      ];
+    } else {
+      return res.status(404).json({ error: '渠道不存在，请先保存渠道基础配置后重试' });
+    }
 
     secretStore.channels[String(id)] = apiKey;
     saveSecrets();
+    saveDb({ ...dbCache, channels: nextChannels });
+    return res.json({ ok: true, apiKeyMasked: masked, hasApiKey: true });
+  });
 
-    const masked = maskSecret(apiKey);
-    saveDb({
-      ...dbCache,
-      channels: dbCache.channels.map((c) =>
-        c.id === id ? { ...c, apiKeyMasked: masked, hasApiKey: true } : c
-      ),
+  // 生产级上游渠道模型列表与基础信息拉取（供渠道同步与模型配置单模型拉取）
+  app.post('/api/channels/:id/fetch-models', requireAuth, async (req, res) => {
+    const id = Number(req.params.id);
+    const ch = dbCache.channels.find((c) => c.id === id);
+    if (!ch) return res.status(404).json({ error: '渠道不存在' });
+
+    const rawSecret = secretStore.channels[String(id)];
+    const isSelfHosted =
+      ch.provider === '自建集群' && (dbCache.deployments || []).some((d) => d.mountedChannelId === ch.id);
+
+    const fetched = await fetchRealUpstreamModelCatalog({
+      proxyUrl: ch.proxyUrl,
+      apiKey: rawSecret,
+      provider: ch.provider,
+      isRegisteredSelfHosted: isSelfHosted,
     });
-    return res.json({ ok: true, apiKeyMasked: masked });
+    if (!fetched.ok) {
+      return res.status(fetched.httpStatus).json({
+        ok: false,
+        error: fetched.error,
+        latencyMs: fetched.latencyMs,
+      });
+    }
+    return res.json({
+      ok: true,
+      source: 'remote_api',
+      latencyMs: fetched.latencyMs,
+      models: fetched.models,
+    });
   });
 
   app.post('/api/channels/:id/test', requireAuth, async (req, res) => {
@@ -1168,6 +1258,7 @@ async function startServer() {
             provider: '自建集群',
             alias: targetDep.name || alias,
             type: '语言模型',
+            isOpenSource: true,
             maxContext: Number(targetDep.maxModelLen) || 32768,
             maxResponseTokens: Math.min(8192, Math.floor((Number(targetDep.maxModelLen) || 8192) / 2)),
             maxTemperature: 2.0,
@@ -2261,39 +2352,172 @@ async function startServer() {
       return res.status(403).json({ error: inGuard.blockMessage || inGuard.blockReason, code: 'ERR_CONTENT_POLICY', task });
     }
 
-    const messages = [
-      ...(systemPrompt ? [{ role: 'system', content: String(systemPrompt) }] : []),
-      { role: 'user', content: String(promptPreview || inGuard.sanitizedText) },
-    ];
-    const upstream = await invokeRealUpstreamChat({
-      proxyUrl: resolved.proxyUrl,
-      apiKey: resolved.apiKey,
-      modelId: resolved.modelId,
-      messages,
-      temperature: 0.7,
-      maxTokens: 1024,
-      isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
-    });
+    const modelCfg = dbCache.models.find((m) => m.id === resolved.modelId);
+    const activeExtraParams = buildActiveHyperparamPayload(modelCfg);
+    const effectiveCategory: CapabilityCategory =
+      modelCfg?.type === '生图模型' || capPrefix === 'img'
+        ? 'img'
+        : modelCfg?.type === '语音模型' || capPrefix === 'audio'
+          ? 'audio'
+          : modelCfg?.type === '视频模型' || capPrefix === 'video'
+            ? 'video'
+            : 'text';
 
-    if (!upstream.ok) {
-      const task = await appendTaskAndPersist({
-        id: taskId,
-        createTime: formatServerTime(),
-        appType: appType || 'simple',
-        appId: String(appId),
-        appName: String(appName),
-        businessLine: targetBizLine,
-        status: 'failed',
-        errorCode: upstream.code,
-        errorMessage: upstream.message,
-        durationMs: upstream.upstreamLatencyMs,
-        inputSummary: inGuard.sanitizedText.slice(0, 80),
+    let finalOutputText = '';
+    let mediaUrl: string | undefined;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let upstreamLatencyMs = 0;
+
+    if (effectiveCategory === 'img') {
+      const imgRes = await invokeRealUpstreamImageGen({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
         modelId: resolved.modelId,
-        estimatedTokens: 0,
-        estimatedCredits: 0,
+        prompt: String(promptPreview || inGuard.sanitizedText),
+        size: typeof activeExtraParams.size === 'string' ? activeExtraParams.size : '1024x1024',
+        extraParams: activeExtraParams,
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
       });
-      return res.status(upstream.httpStatus).json({ error: upstream.message, code: upstream.code, task });
+      if (!imgRes.ok) {
+        const task = await appendTaskAndPersist({
+          id: taskId,
+          createTime: formatServerTime(),
+          appType: appType || 'simple',
+          appId: String(appId),
+          appName: String(appName),
+          businessLine: targetBizLine,
+          status: 'failed',
+          errorCode: imgRes.code,
+          errorMessage: imgRes.message,
+          durationMs: imgRes.upstreamLatencyMs,
+          inputSummary: inGuard.sanitizedText.slice(0, 80),
+          modelId: resolved.modelId,
+          estimatedTokens: 0,
+          estimatedCredits: 0,
+        });
+        return res.status(imgRes.httpStatus).json({ error: imgRes.message, code: imgRes.code, task });
+      }
+      mediaUrl = imgRes.imageUrl;
+      finalOutputText = imgRes.revisedPrompt
+        ? `${imgRes.revisedPrompt}\n图片地址：${imgRes.imageUrl}`
+        : `图片生成完成：${imgRes.imageUrl}`;
+      upstreamLatencyMs = imgRes.upstreamLatencyMs;
+      promptTokens = estimateTokens(String(promptPreview || inGuard.sanitizedText));
+    } else if (effectiveCategory === 'audio') {
+      const audRes = await invokeRealUpstreamAudio({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        subtask: 'tts',
+        inputText: String(promptPreview || inGuard.sanitizedText),
+        voice: typeof activeExtraParams.voice === 'string' ? activeExtraParams.voice : 'alloy',
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+      if (!audRes.ok) {
+        const task = await appendTaskAndPersist({
+          id: taskId,
+          createTime: formatServerTime(),
+          appType: appType || 'simple',
+          appId: String(appId),
+          appName: String(appName),
+          businessLine: targetBizLine,
+          status: 'failed',
+          errorCode: audRes.code,
+          errorMessage: audRes.message,
+          durationMs: audRes.upstreamLatencyMs,
+          inputSummary: inGuard.sanitizedText.slice(0, 80),
+          modelId: resolved.modelId,
+          estimatedTokens: 0,
+          estimatedCredits: 0,
+        });
+        return res.status(audRes.httpStatus).json({ error: audRes.message, code: audRes.code, task });
+      }
+      mediaUrl = audRes.audioDataUrl;
+      finalOutputText = audRes.text || '语音合成完成';
+      upstreamLatencyMs = audRes.upstreamLatencyMs;
+      promptTokens = estimateTokens(String(promptPreview || inGuard.sanitizedText));
+    } else if (effectiveCategory === 'video') {
+      const vidRes = await invokeRealUpstreamVideo({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        prompt: String(promptPreview || inGuard.sanitizedText),
+        durationSec: Number(activeExtraParams.duration || 5),
+        aspectRatio: typeof activeExtraParams.aspect_ratio === 'string' ? activeExtraParams.aspect_ratio : '16:9',
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+      if (!vidRes.ok) {
+        const task = await appendTaskAndPersist({
+          id: taskId,
+          createTime: formatServerTime(),
+          appType: appType || 'simple',
+          appId: String(appId),
+          appName: String(appName),
+          businessLine: targetBizLine,
+          status: 'failed',
+          errorCode: vidRes.code,
+          errorMessage: vidRes.message,
+          durationMs: vidRes.upstreamLatencyMs,
+          inputSummary: inGuard.sanitizedText.slice(0, 80),
+          modelId: resolved.modelId,
+          estimatedTokens: 0,
+          estimatedCredits: 0,
+        });
+        return res.status(vidRes.httpStatus).json({ error: vidRes.message, code: vidRes.code, task });
+      }
+      mediaUrl = vidRes.videoUrl;
+      finalOutputText = `视频生成完成：${vidRes.videoUrl}`;
+      upstreamLatencyMs = vidRes.upstreamLatencyMs;
+      promptTokens = estimateTokens(String(promptPreview || inGuard.sanitizedText));
+    } else {
+      const messages = [
+        ...(systemPrompt ? [{ role: 'system', content: String(systemPrompt) }] : []),
+        { role: 'user', content: String(promptPreview || inGuard.sanitizedText) },
+      ];
+      const upstream = await invokeRealUpstreamChat({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        messages,
+        temperature: typeof activeExtraParams.temperature === 'number' ? activeExtraParams.temperature : 0.7,
+        maxTokens: typeof activeExtraParams.max_tokens === 'number' ? activeExtraParams.max_tokens : 1024,
+        extraParams: activeExtraParams,
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+
+      if (!upstream.ok) {
+        const task = await appendTaskAndPersist({
+          id: taskId,
+          createTime: formatServerTime(),
+          appType: appType || 'simple',
+          appId: String(appId),
+          appName: String(appName),
+          businessLine: targetBizLine,
+          status: 'failed',
+          errorCode: upstream.code,
+          errorMessage: upstream.message,
+          durationMs: upstream.upstreamLatencyMs,
+          inputSummary: inGuard.sanitizedText.slice(0, 80),
+          modelId: resolved.modelId,
+          estimatedTokens: 0,
+          estimatedCredits: 0,
+        });
+        return res.status(upstream.httpStatus).json({ error: upstream.message, code: upstream.code, task });
+      }
+      finalOutputText = upstream.content;
+      promptTokens = upstream.promptTokens;
+      completionTokens = upstream.completionTokens;
+      upstreamLatencyMs = upstream.upstreamLatencyMs;
     }
+
+    const upstream = {
+      content: finalOutputText,
+      promptTokens,
+      completionTokens,
+      upstreamLatencyMs,
+      mediaUrl,
+    };
 
     const outGuard = recordGuardrailStage({
       text: upstream.content,
@@ -2354,7 +2578,13 @@ async function startServer() {
       trace,
     });
 
-    return res.json({ task, output: outGuard.sanitizedText, latencyMs: upstream.upstreamLatencyMs, trace });
+    return res.json({
+      task,
+      output: outGuard.sanitizedText,
+      mediaUrl: upstream.mediaUrl,
+      latencyMs: upstream.upstreamLatencyMs,
+      trace,
+    });
   });
 
   // =========================================================================
@@ -2621,18 +2851,106 @@ async function startServer() {
       : undefined;
     const renderedPrompt = renderTemplate(targetApp.config?.promptTemplate || '', variables, inGuard.sanitizedText);
 
-    const upstream = await invokeRealUpstreamChat({
-      proxyUrl: resolved.proxyUrl,
-      apiKey: resolved.apiKey,
-      modelId: resolved.modelId,
-      messages: [
-        ...(preset ? [{ role: 'system', content: preset.content }] : []),
-        { role: 'user', content: renderedPrompt },
-      ],
-      temperature: Number(req.body?.temperature ?? targetApp.config?.temperature ?? 0.7),
-      maxTokens: Number(req.body?.max_tokens ?? targetApp.config?.maxTokens ?? 1024),
-      isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+    const modelCfg = dbCache.models.find((m) => m.id === resolved.modelId);
+    const activeExtraParams = buildActiveHyperparamPayload(modelCfg, {
+      temperature: req.body?.temperature ?? targetApp.config?.temperature,
+      max_tokens: req.body?.max_tokens ?? targetApp.config?.maxTokens,
+      top_p: targetApp.config?.topP,
+      size: targetApp.config?.imageSize,
+      watermark: targetApp.config?.watermark,
+      voice: targetApp.config?.voice,
+      duration: targetApp.config?.videoDuration ? String(targetApp.config.videoDuration) : undefined,
+      fps: targetApp.config?.videoFps ? String(targetApp.config.videoFps) : undefined,
     });
+
+    const effectiveCategory: CapabilityCategory =
+      modelCfg?.type === '生图模型' || category === 'img'
+        ? 'img'
+        : modelCfg?.type === '语音模型' || category === 'audio'
+          ? 'audio'
+          : modelCfg?.type === '视频模型' || category === 'video'
+            ? 'video'
+            : 'text';
+
+    let upstream:
+      | { ok: true; content: string; promptTokens: number; completionTokens: number; upstreamLatencyMs: number; mediaUrl?: string }
+      | { ok: false; httpStatus: number; code: string; message: string; upstreamLatencyMs: number };
+
+    if (effectiveCategory === 'img') {
+      const imgRes = await invokeRealUpstreamImageGen({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        prompt: renderedPrompt,
+        size: typeof activeExtraParams.size === 'string' ? activeExtraParams.size : '1024x1024',
+        extraParams: activeExtraParams,
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+      upstream = imgRes.ok
+        ? {
+            ok: true,
+            content: imgRes.revisedPrompt ? `${imgRes.revisedPrompt}\n${imgRes.imageUrl}` : imgRes.imageUrl,
+            mediaUrl: imgRes.imageUrl,
+            promptTokens: estimateTokens(renderedPrompt),
+            completionTokens: 0,
+            upstreamLatencyMs: imgRes.upstreamLatencyMs,
+          }
+        : imgRes;
+    } else if (effectiveCategory === 'audio') {
+      const audRes = await invokeRealUpstreamAudio({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        subtask: 'tts',
+        inputText: renderedPrompt,
+        voice: typeof activeExtraParams.voice === 'string' ? activeExtraParams.voice : 'alloy',
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+      upstream = audRes.ok
+        ? {
+            ok: true,
+            content: audRes.audioDataUrl || audRes.text || '',
+            mediaUrl: audRes.audioDataUrl,
+            promptTokens: estimateTokens(renderedPrompt),
+            completionTokens: 0,
+            upstreamLatencyMs: audRes.upstreamLatencyMs,
+          }
+        : audRes;
+    } else if (effectiveCategory === 'video') {
+      const vidRes = await invokeRealUpstreamVideo({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        prompt: renderedPrompt,
+        durationSec: Number(activeExtraParams.duration || 5),
+        aspectRatio: typeof activeExtraParams.aspect_ratio === 'string' ? activeExtraParams.aspect_ratio : '16:9',
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+      upstream = vidRes.ok
+        ? {
+            ok: true,
+            content: vidRes.videoUrl,
+            mediaUrl: vidRes.videoUrl,
+            promptTokens: estimateTokens(renderedPrompt),
+            completionTokens: 0,
+            upstreamLatencyMs: vidRes.upstreamLatencyMs,
+          }
+        : vidRes;
+    } else {
+      upstream = await invokeRealUpstreamChat({
+        proxyUrl: resolved.proxyUrl,
+        apiKey: resolved.apiKey,
+        modelId: resolved.modelId,
+        messages: [
+          ...(preset ? [{ role: 'system', content: preset.content }] : []),
+          { role: 'user', content: renderedPrompt },
+        ],
+        temperature: Number(activeExtraParams.temperature ?? 0.7),
+        maxTokens: Number(activeExtraParams.max_tokens ?? 1024),
+        extraParams: activeExtraParams,
+        isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
+      });
+    }
 
     if (!upstream.ok) {
       await appendTaskAndPersist({

@@ -1,6 +1,7 @@
 import type {
   ModelDeployment,
   ModelEvaluationJob,
+  ModelProviderChannel,
   PlatformDatabase,
   TaskRecord,
   UserAccount,
@@ -9,6 +10,27 @@ import { loadLocalDatabase, saveLocalDatabase, resetLocalDatabase } from './loca
 import { hydrateProductionDatabase } from '../data/productionBootstrap';
 import { formatDateTime } from '../utils/formatDate';
 import { simulateDemoDeployment } from './demoLocalApiEngine';
+import {
+  fetchDemoChannelModelsRealFirst,
+  getDemoChannelSecret,
+  invokeDemoUpstreamRealFirst,
+  saveDemoChannelSecret,
+} from './demoUpstreamClient';
+import type { DiscoveredRemoteModelMetadata } from '../utils/modelConfigRegistry';
+
+export class ProductionInvokeError extends Error {
+  taskId?: string;
+  errorCode?: string;
+  task?: TaskRecord;
+
+  constructor(message: string, opts?: { taskId?: string; errorCode?: string; task?: TaskRecord }) {
+    super(message);
+    this.name = 'ProductionInvokeError';
+    this.taskId = opts?.taskId;
+    this.errorCode = opts?.errorCode;
+    this.task = opts?.task;
+  }
+}
 
 export type RuntimeMode = 'production' | 'demo';
 
@@ -304,7 +326,8 @@ export async function loginWithPassword(
 
 export async function testChannelLatency(
   mode: RuntimeMode,
-  channelId: number
+  channelId: number,
+  channelSnapshot?: ModelProviderChannel
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
   if (mode === 'production') {
     const res = await fetch(`/api/channels/${channelId}/test`, {
@@ -321,11 +344,46 @@ export async function testChannelLatency(
     }
     return json;
   }
+
+  // Demo 模式：若用户已填入真实密钥且渠道地址有效，优先直连上游 /models 探测
+  const demoKey = getDemoChannelSecret(channelId);
+  const proxyUrl = channelSnapshot?.proxyUrl?.trim().replace(/\/+$/, '');
+  if (demoKey && proxyUrl && /^https?:\/\//i.test(proxyUrl)) {
+    const started = performance.now();
+    try {
+      const res = await fetch(`${proxyUrl}/models`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${demoKey}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      const latencyMs = Math.max(1, Math.round(performance.now() - started));
+      if (res.ok) {
+        return {
+          ok: true,
+          latencyMs,
+          message: `Demo 直连上游成功（HTTP ${res.status} · ${latencyMs}ms）`,
+        };
+      }
+      return {
+        ok: false,
+        latencyMs,
+        message: `上游接口返回 HTTP ${res.status}，请核对 API Key 与代理地址`,
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Math.round(performance.now() - started));
+      return {
+        ok: false,
+        latencyMs,
+        message: `浏览器直连上游失败（${err instanceof Error ? err.message : 'CORS 或网络受限'}）`,
+      };
+    }
+  }
+
   const latencyMs = 95 + Math.floor(Math.random() * 140);
   return {
     ok: true,
     latencyMs,
-    message: `演示环境连通性模拟正常（${latencyMs}ms）`,
+    message: `Demo 未配置真实密钥，已返回演示连通结果（${latencyMs}ms）；填入真实 API Key 后将真实探测上游`,
   };
 }
 
@@ -350,20 +408,69 @@ export async function testNotificationChannel(
   };
 }
 
+function maskKeyForUi(raw: string): string {
+  const s = raw.trim();
+  if (s.length <= 8) return `${s.slice(0, 2)}••••`;
+  return `${s.slice(0, 4)}••••${s.slice(-4)}`;
+}
+
 export async function saveChannelSecret(
   mode: RuntimeMode,
   channelId: number,
-  apiKey: string
+  apiKey: string,
+  channelSnapshot?: ModelProviderChannel
 ): Promise<{ ok: boolean; apiKeyMasked?: string; error?: string }> {
-  if (mode !== 'production' || !apiKey.trim()) return { ok: true };
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) return { ok: true };
+  if (mode !== 'production') {
+    saveDemoChannelSecret(channelId, cleanKey);
+    return { ok: true, apiKeyMasked: maskKeyForUi(cleanKey) };
+  }
   const res = await fetch(`/api/channels/${channelId}/secret`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ apiKey: apiKey.trim() }),
+    body: JSON.stringify({
+      apiKey: cleanKey,
+      ...(channelSnapshot ? { channel: channelSnapshot } : {}),
+    }),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) return { ok: false, error: json.error || '保存渠道密钥失败' };
+  if (!res.ok) return { ok: false, error: json.error || `保存渠道密钥失败 (HTTP ${res.status})` };
   return json;
+}
+
+export async function fetchChannelModelMetadata(
+  mode: RuntimeMode,
+  channel: ModelProviderChannel
+): Promise<{
+  ok: boolean;
+  models: DiscoveredRemoteModelMetadata[];
+  source: 'remote_api' | 'catalog_fallback';
+  fallbackReason?: string;
+  error?: string;
+}> {
+  if (mode === 'production') {
+    const res = await fetch(`/api/channels/${channel.id}/fetch-models`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ channel }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        models: [],
+        source: 'remote_api',
+        error: json.error || `拉取渠道模型信息失败 (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      models: Array.isArray(json.models) ? json.models : [],
+      source: 'remote_api',
+    };
+  }
+  return fetchDemoChannelModelsRealFirst(channel);
 }
 
 export async function saveComputeNodeSecret(
@@ -720,37 +827,113 @@ export async function executeAppDryRun(
     systemPrompt?: string;
     enabledTools?: string[];
     ragSnippets?: string[];
+    overrides?: Record<string, unknown>;
+    demoDb?: PlatformDatabase;
   }
-): Promise<{ task: TaskRecord; output: string; latencyMs: number }> {
+): Promise<{
+  task: TaskRecord;
+  output: string;
+  mediaUrl?: string;
+  latencyMs: number;
+  isFallbackMock?: boolean;
+  fallbackReason?: string;
+  channelName?: string;
+}> {
   const targetBizLine = payload.businessLine || '平台调试';
   const estTokens = Math.max(120, Math.round((payload.userInput.length + (payload.promptPreview?.length || 0)) * 1.4));
   const estCredits = Number(((estTokens / 1000) * 1.2 + 0.3).toFixed(2));
 
-  // 生产模式：严禁静默降级为假输出，必须真实调用服务端并透传真实错误
+  // 生产模式：严禁静默降级为假输出，必须真实调用服务端并透传包含任务 ID 的真实错误
   if (mode === 'production') {
+    const { demoDb: _omitDemoDb, ...serverPayload } = payload;
     const res = await fetch('/api/apps/test-run', {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(payload),
+      body: JSON.stringify(serverPayload),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(json.error || `上游模型推理失败 (HTTP ${res.status})`);
+      throw new ProductionInvokeError(
+        json.error || `上游模型推理失败 (HTTP ${res.status})`,
+        {
+          taskId: json.task?.id || json.task_id,
+          errorCode: json.code || json.task?.errorCode || `HTTP_${res.status}`,
+          task: json.task,
+        }
+      );
     }
-    return json;
+    return {
+      task: json.task,
+      output: json.output || '',
+      mediaUrl: json.mediaUrl,
+      latencyMs: Number(json.latencyMs) || 0,
+      isFallbackMock: false,
+      channelName: json.channelName,
+    };
   }
 
-  // Demo 纯前端模式：本地执行引擎（不发任何 /api/* 请求）
-  const latencyMs = 280 + Math.floor(Math.random() * 420);
+  // Demo 纯前端模式：优先尝试调用用户配置的真实渠道与真实 API Key，仅在真实请求失败或未录入真实密钥时降级为模拟输出
+  const capPrefixRaw = (payload.capabilityId || 'text/').split('/')[0];
+  const capPrefix: 'text' | 'img' | 'audio' | 'video' =
+    capPrefixRaw === 'img' || capPrefixRaw === 'audio' || capPrefixRaw === 'video' ? capPrefixRaw : 'text';
   const nowStr = formatDateTime();
-  const capPrefix = (payload.capabilityId || 'text/').split('/')[0];
+
+  let fallbackReason: string | undefined;
+  let fallbackChannelName: string | undefined;
+
+  if (payload.modelId) {
+    const demoDb = payload.demoDb || (await loadLocalDatabase());
+    const upstream = await invokeDemoUpstreamRealFirst({
+      db: demoDb,
+      modelId: payload.modelId,
+      capabilityCategory: capPrefix,
+      prompt: payload.promptPreview || payload.userInput,
+      systemPrompt: payload.systemPrompt,
+      overrides: payload.overrides,
+    });
+    if (upstream.ok) {
+      const totalTokens =
+        (upstream.promptTokens || 0) + (upstream.completionTokens || 0) || estTokens;
+      const task: TaskRecord = {
+        id: `TSK-${Date.now().toString().slice(-8)}`,
+        createTime: nowStr,
+        appType: payload.appType,
+        appId: payload.appId,
+        appName: payload.appName,
+        businessLine: targetBizLine,
+        status: 'completed',
+        errorCode: null,
+        durationMs: upstream.latencyMs,
+        inputSummary: payload.userInput.slice(0, 80),
+        outputSummary: upstream.output.slice(0, 140),
+        modelId: payload.modelId,
+        estimatedTokens: totalTokens,
+        estimatedCredits: Number(((totalTokens / 1000) * 1.2 + 0.3).toFixed(2)),
+      };
+      return {
+        task,
+        output: upstream.output,
+        mediaUrl: upstream.mediaUrl,
+        latencyMs: upstream.latencyMs,
+        isFallbackMock: false,
+        channelName: upstream.channelName,
+      };
+    }
+    fallbackReason = upstream.errorReason;
+    fallbackChannelName = upstream.channelName;
+  } else {
+    fallbackReason = '当前能力未绑定底模 ID';
+  }
+
+  // 仅在 Demo 模式下真实请求不可用/报错时执行模拟降级
+  const latencyMs = 280 + Math.floor(Math.random() * 420);
   let output = '';
   if (capPrefix === 'img') {
-    output = `[Demo 本地视觉生成 · ${payload.capabilityId}]\n实际组装提示词：\n${payload.promptPreview || payload.userInput}\n\n输出规格：1024×1024 商业成图（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 降级模拟视觉生成 · ${payload.capabilityId}]\n实际组装提示词：\n${payload.promptPreview || payload.userInput}\n\n输出规格：1024×1024 商业成图（耗时 ${latencyMs}ms）。`;
   } else if (capPrefix === 'audio') {
-    output = `[Demo 本地音频合成 · ${payload.capabilityId}]\n待合成文本：${payload.promptPreview || payload.userInput}\n输出格式：MP3 / 44.1kHz（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 降级模拟音频合成 · ${payload.capabilityId}]\n待合成文本：${payload.promptPreview || payload.userInput}\n输出格式：MP3 / 44.1kHz（耗时 ${latencyMs}ms）。`;
   } else if (capPrefix === 'video') {
-    output = `[Demo 本地视频生成 · ${payload.capabilityId}]\n分镜镜头指令：${payload.promptPreview || payload.userInput}\n输出规格：1080p · 24fps（耗时 ${latencyMs}ms）。`;
+    output = `[Demo 降级模拟视频生成 · ${payload.capabilityId}]\n分镜镜头指令：${payload.promptPreview || payload.userInput}\n输出规格：1080p · 24fps（耗时 ${latencyMs}ms）。`;
   } else {
     const toolsNote =
       payload.enabledTools && payload.enabledTools.length > 0
@@ -760,7 +943,7 @@ export async function executeAppDryRun(
       payload.ragSnippets && payload.ragSnippets.length > 0
         ? `\n已检索知识库片段（${payload.ragSnippets.length} 条）：${payload.ragSnippets[0].slice(0, 120)}`
         : '';
-    output = `[Demo 本地推理引擎] 针对「${payload.userInput.slice(0, 60)}」的响应结果：\n\n1. 核心答复：已按当前配置（${payload.capabilityId || '文本编排能力'}）结合系统人设完成结构化解析与内容生成。${ragNote}\n2. 最终组装指令摘要：${(payload.promptPreview || payload.userInput).slice(0, 120)}${toolsNote}\n3. 本次本地调用耗时 ${latencyMs}ms，记录已归档至「任务管理 · ${targetBizLine}」。`;
+    output = `[Demo 降级模拟响应] 针对「${payload.userInput.slice(0, 60)}」的演示结果：\n\n1. 核心答复：已按当前配置（${payload.capabilityId || '文本编排能力'}）结合系统人设完成结构化解析与内容生成。${ragNote}\n2. 最终组装指令摘要：${(payload.promptPreview || payload.userInput).slice(0, 120)}${toolsNote}\n3. 本次调用耗时 ${latencyMs}ms，记录已归档至「任务管理 · ${targetBizLine}」。`;
   }
 
   const task: TaskRecord = {
@@ -779,7 +962,14 @@ export async function executeAppDryRun(
     estimatedTokens: estTokens,
     estimatedCredits: estCredits,
   };
-  return { task, output, latencyMs };
+  return {
+    task,
+    output,
+    latencyMs,
+    isFallbackMock: true,
+    fallbackReason,
+    channelName: fallbackChannelName,
+  };
 }
 
 export interface StorageTopologyReportClient {

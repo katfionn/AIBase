@@ -6,7 +6,27 @@ import type {
   TaskRecord,
 } from '../app/types/platform.ts';
 import { shellQuote } from '../app/utils/deploymentPlanner.ts';
+import {
+  normalizeRemoteModelsCatalog,
+  type DiscoveredRemoteModelMetadata,
+} from '../app/utils/modelConfigRegistry.ts';
 import { execSshCommand, isAllowedLinuxHost, type NodeSecretRecord } from './linuxOps.ts';
+
+const RESERVED_INFERENCE_KEYS = new Set(['model', 'messages', 'prompt', 'input']);
+
+function mergeSafeExtraParams(
+  base: Record<string, unknown>,
+  extra?: Record<string, unknown>
+): Record<string, unknown> {
+  if (!extra) return base;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(extra)) {
+    if (!RESERVED_INFERENCE_KEYS.has(k) && v !== undefined && v !== null && v !== '') {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
 
 /**
  * 校验公网 HTTPS/HTTP 外发地址（阻断回环、云元数据与私有网段，防止 SSRF）
@@ -92,6 +112,7 @@ export async function invokeRealUpstreamChat(params: {
   messages: Array<{ role: string; content: UpstreamChatContent }>;
   temperature: number;
   maxTokens: number;
+  extraParams?: Record<string, unknown>;
   isRegisteredSelfHosted: boolean;
   timeoutMs?: number;
 }): Promise<UpstreamCallResult | UpstreamCallFailure> {
@@ -126,18 +147,26 @@ export async function invokeRealUpstreamChat(params: {
 
   const endpoint = `${params.proxyUrl.replace(/\/+$/, '')}/chat/completions`;
   try {
+    const requestPayload = mergeSafeExtraParams(
+      {
+        model: params.modelId,
+        messages: params.messages,
+        temperature: params.temperature,
+        max_tokens: params.maxTokens,
+      },
+      params.extraParams
+    );
+    // 非流式调用接口强制禁用 SSE stream，避免 JSON 解析异常
+    if (requestPayload.stream === true) {
+      requestPayload.stream = false;
+    }
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
       },
-      body: JSON.stringify({
-        model: params.modelId,
-        messages: params.messages,
-        temperature: params.temperature,
-        max_tokens: params.maxTokens,
-      }),
+      body: JSON.stringify(requestPayload),
       signal: AbortSignal.timeout(params.timeoutMs || 30000),
     });
     const elapsed = Math.max(1, Date.now() - started);
@@ -237,6 +266,7 @@ export async function invokeRealUpstreamImageGen(params: {
   modelId: string;
   prompt: string;
   size?: string;
+  extraParams?: Record<string, unknown>;
   isRegisteredSelfHosted: boolean;
   timeoutMs?: number;
 }): Promise<
@@ -248,18 +278,22 @@ export async function invokeRealUpstreamImageGen(params: {
   const started = Date.now();
   const endpoint = `${params.proxyUrl!.replace(/\/+$/, '')}/images/generations`;
   try {
+    const requestPayload = mergeSafeExtraParams(
+      {
+        model: params.modelId,
+        prompt: params.prompt,
+        n: 1,
+        size: params.size || '1024x1024',
+      },
+      params.extraParams
+    );
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
       },
-      body: JSON.stringify({
-        model: params.modelId,
-        prompt: params.prompt,
-        n: 1,
-        size: params.size || '1024x1024',
-      }),
+      body: JSON.stringify(requestPayload),
       signal: AbortSignal.timeout(params.timeoutMs || 60000),
     });
     const elapsed = Math.max(1, Date.now() - started);
@@ -960,7 +994,71 @@ export async function dispatchRealTrainingAction(params: {
 }
 
 /**
- * 解析当前生效的推理路由（优先运行中的自建部署，其次高优先级已启用渠道）
+ * 生产级上游渠道模型列表与基础信息拉取（OpenAI / OpenRouter / Fireworks / 火山方舟 / 阿里云百炼 / vLLM）
+ */
+export async function fetchRealUpstreamModelCatalog(params: {
+  proxyUrl?: string;
+  apiKey?: string;
+  provider: string;
+  isRegisteredSelfHosted: boolean;
+  timeoutMs?: number;
+}): Promise<
+  | { ok: true; models: DiscoveredRemoteModelMetadata[]; latencyMs: number }
+  | { ok: false; httpStatus: number; error: string; latencyMs: number }
+> {
+  const started = Date.now();
+  if (!params.proxyUrl || !isAllowedUpstreamEndpoint(params.proxyUrl, params.isRegisteredSelfHosted)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      error: '渠道代理地址不合法或未通过出网安全校验',
+      latencyMs: 0,
+    };
+  }
+  const endpoint = `${params.proxyUrl.replace(/\/+$/, '')}/models`;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+      },
+      signal: AbortSignal.timeout(params.timeoutMs || 15000),
+    });
+    const elapsed = Math.max(1, Date.now() - started);
+    const rawText = await res.text();
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status >= 400 && res.status < 600 ? res.status : 502,
+        error: `上游 /models 接口返回 HTTP ${res.status}：${rawText.slice(0, 180)}`,
+        latencyMs: elapsed,
+      };
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        httpStatus: 502,
+        error: '上游 /models 返回了非 JSON 响应内容',
+        latencyMs: elapsed,
+      };
+    }
+    const models = normalizeRemoteModelsCatalog(parsed, params.provider, 'remote_api');
+    return { ok: true, models, latencyMs: elapsed };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      error: `无法连接上游 ${endpoint}：${err instanceof Error ? err.message : '请求超时'}`,
+      latencyMs: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
+/**
+ * 解析当前生效的推理路由（优先运行中的自建部署，其次优先选择已配置真实密钥的高优已启用渠道）
  */
 export function resolveProductionRoute(params: {
   modelId: string;
@@ -979,9 +1077,12 @@ export function resolveProductionRoute(params: {
   apiKey?: string;
   isRegisteredSelfHosted: boolean;
 } {
-  const targetModel = params.modelId;
+  const targetModel = (params.modelId || '').trim();
+  const targetLower = targetModel.toLowerCase();
   const runningDep = params.deployments.find(
-    (d) => d.status === 'running' && (d.gatewayModelAlias === targetModel || d.modelId === targetModel)
+    (d) =>
+      d.status === 'running' &&
+      (d.gatewayModelAlias?.trim() === targetModel || d.modelId?.trim() === targetModel)
   );
   if (runningDep) {
     const headNode = params.computeNodes.find((n) => n.id === runningDep.headNodeId);
@@ -992,13 +1093,31 @@ export function resolveProductionRoute(params: {
       deploymentName: runningDep.name,
       nodeHost: headNode ? `${headNode.name} (${headNode.host})` : runningDep.internalEndpoint,
       proxyUrl: runningDep.internalEndpoint,
-      apiKey: params.deploymentSecrets[runningDep.id]?.serviceApiKey || (runningDep.mountedChannelId ? params.channelSecrets[String(runningDep.mountedChannelId)] : undefined),
+      apiKey:
+        params.deploymentSecrets[runningDep.id]?.serviceApiKey ||
+        (runningDep.mountedChannelId ? params.channelSecrets[String(runningDep.mountedChannelId)] : undefined),
       isRegisteredSelfHosted: true,
     };
   }
-  const enabledChannels = params.channels
-    .filter((c) => c.status === 'enabled' && c.models.includes(targetModel))
-    .sort((a, b) => b.priority - a.priority);
+
+  // 先做精确去空格匹配，若无再做大小写无关兜底；同时优先选择服务端真实存在 API Key 的渠道
+  const matchesChannel = (c: { status: string; models: string[] }, exact: boolean) =>
+    c.status === 'enabled' &&
+    Array.isArray(c.models) &&
+    c.models.some((m) => (exact ? m.trim() === targetModel : m.trim().toLowerCase() === targetLower));
+
+  let enabledChannels = params.channels.filter((c) => matchesChannel(c, true));
+  if (enabledChannels.length === 0 && targetLower) {
+    enabledChannels = params.channels.filter((c) => matchesChannel(c, false));
+  }
+
+  enabledChannels.sort((a, b) => {
+    const aHasKey = Boolean(params.channelSecrets[String(a.id)]?.trim());
+    const bHasKey = Boolean(params.channelSecrets[String(b.id)]?.trim());
+    if (aHasKey !== bHasKey) return Number(bHasKey) - Number(aHasKey);
+    return b.priority - a.priority;
+  });
+
   const ch = enabledChannels[0];
   if (ch) {
     return {
@@ -1006,7 +1125,7 @@ export function resolveProductionRoute(params: {
       channelName: ch.name,
       channelId: ch.id,
       proxyUrl: ch.proxyUrl,
-      apiKey: params.channelSecrets[String(ch.id)],
+      apiKey: params.channelSecrets[String(ch.id)]?.trim() || undefined,
       isRegisteredSelfHosted: false,
     };
   }

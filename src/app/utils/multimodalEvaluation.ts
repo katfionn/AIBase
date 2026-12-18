@@ -197,7 +197,16 @@ export function resolveEvalAssetUrl(raw?: string): string | undefined {
   }
 }
 
-export function inferModalityFromModel(model: Pick<ModelConfig, 'type' | 'supportsVision'>): EvaluationModality {
+export function inferModalityFromModel(
+  model: Pick<ModelConfig, 'type' | 'supportsVision' | 'capabilities'>
+): EvaluationModality {
+  const out = model.capabilities?.outputModalities;
+  if (out && out.length > 0) {
+    if (out.includes('image') && !out.includes('text')) return 'image_gen';
+    if (out.includes('video')) return 'video_gen';
+    if (out.includes('audio') && !out.includes('text')) return 'audio';
+    if (out.includes('embedding') || out.includes('rerank')) return 'retrieval';
+  }
   if (model.type === '生图模型') return 'image_gen';
   if (model.type === '语音模型') return 'audio';
   if (model.type === '视频模型') return 'video_gen';
@@ -206,9 +215,30 @@ export function inferModalityFromModel(model: Pick<ModelConfig, 'type' | 'suppor
 }
 
 export function modelMatchesModality(
-  model: Pick<ModelConfig, 'type' | 'supportsVision'>,
+  model: Pick<ModelConfig, 'type' | 'supportsVision' | 'capabilities'>,
   modality: EvaluationModality
 ): boolean {
+  const caps = model.capabilities;
+  if (caps) {
+    if (modality === 'vision') {
+      return caps.inputModalities.includes('image') && caps.outputModalities.includes('text');
+    }
+    if (modality === 'image_gen') {
+      return caps.outputModalities.includes('image');
+    }
+    if (modality === 'audio') {
+      return caps.inputModalities.includes('audio') || caps.outputModalities.includes('audio');
+    }
+    if (modality === 'video_gen') {
+      return caps.outputModalities.includes('video');
+    }
+    if (modality === 'retrieval') {
+      return caps.outputModalities.includes('embedding') || caps.outputModalities.includes('rerank');
+    }
+    if (modality === 'text') {
+      return caps.outputModalities.includes('text');
+    }
+  }
   const meta = MODALITY_META[modality];
   if (!meta.compatibleModelTypes.includes(model.type)) return false;
   if (meta.requiresVisionFlag && !model.supportsVision) return false;

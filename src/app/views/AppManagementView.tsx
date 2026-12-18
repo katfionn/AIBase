@@ -47,10 +47,18 @@ import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { AppIconPicker } from '../components/platform/AppIconPicker';
 import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
-import { executeAppDryRun } from '../services/dataAdapter';
+import { executeAppDryRun, ProductionInvokeError } from '../services/dataAdapter';
 import { formatDateTime } from '../utils/formatDate';
 import { WorkflowStudioView } from './WorkflowStudioView';
 import { PipelineEditorView } from './PipelineEditorView';
+import {
+  DemoFallbackNotice,
+  MediaPreviewBlock,
+  ModelInvokeErrorCard,
+  type InvokeErrorState,
+} from '../components/platform/ModelInvokeErrorCard';
+import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
+import { ProviderIcon } from '../components/models/ProviderIcon';
 
 type AppSubTab = 'simple' | 'workflow' | 'pipeline' | 'chat';
 
@@ -1050,14 +1058,32 @@ function SimpleAppStudio({
   const [copiedOutput, setCopiedOutput] = useState(false);
   const [testResult, setTestResult] = useState<{
     output: string;
+    mediaUrl?: string;
     latencyMs: number;
     taskId: string;
     blocked?: boolean;
     guardrailNote?: string;
+    isFallbackMock?: boolean;
+    fallbackReason?: string;
+    channelName?: string;
   } | null>(null);
+  const [invokeError, setInvokeError] = useState<InvokeErrorState | null>(null);
 
   const selectedCap = db.capabilities.find((c) => c.id === cfg.capabilityId);
   const capCat: CapabilityCategory = selectedCap?.category || 'text';
+  const boundModel = useMemo(() => {
+    if (!selectedCap?.baseModel) return undefined;
+    const raw = db.models.find((m) => m.id === selectedCap.baseModel);
+    return raw ? normalizeModelConfig(raw) : undefined;
+  }, [db.models, selectedCap?.baseModel]);
+  const modelReadiness = useMemo(
+    () => getModelReadiness(boundModel, db.channels, db.deployments),
+    [boundModel, db.channels, db.deployments]
+  );
+  const activeModelHpCount =
+    boundModel && boundModel.hyperparametersEnabled !== false
+      ? (boundModel.hyperparameters || []).filter((h) => h.key.trim()).length
+      : 0;
   const enabledParamSet = useMemo(() => new Set(selectedCap?.enabledParams || []), [selectedCap]);
   const supportsTranslation = capCat === 'img' || capCat === 'video';
   const selectedPreset = db.presets.find((p) => p.id === cfg.promptPresetId);
@@ -1257,6 +1283,7 @@ function SimpleAppStudio({
     if (!validatePromptRules()) return;
 
     setTesting(true);
+    setInvokeError(null);
     try {
       // 实时执行安全与正则过滤规则
       const fullTextToCheck = `${assembledPreview.finalPrompt}\n${testInput}`;
@@ -1294,9 +1321,25 @@ function SimpleAppStudio({
       }
 
       const maskedInput = evaluateGuardrailRules(testInput.trim(), db.guardrailRules, capCat).sanitizedText;
-      const promptForModel = assembledPreview.systemPrompt
-        ? `[System] ${assembledPreview.systemPrompt}\n[User] ${guard.sanitizedText}`
-        : guard.sanitizedText;
+      const overrides: Record<string, unknown> = {};
+      if (capCat === 'text') {
+        if (enabledParamSet.has('temperature')) overrides.temperature = cfg.temperature;
+        if (enabledParamSet.has('max_tokens')) overrides.max_tokens = cfg.maxTokens;
+        if (enabledParamSet.has('top_p')) overrides.top_p = cfg.topP;
+      } else if (capCat === 'img') {
+        if (enabledParamSet.has('size') && cfg.imageSize) overrides.size = cfg.imageSize;
+        if (enabledParamSet.has('watermark')) overrides.watermark = cfg.watermark;
+        if (cfg.maxImages) overrides.n = cfg.maxImages;
+      } else if (capCat === 'audio') {
+        if (enabledParamSet.has('voice') && cfg.voice) overrides.voice = cfg.voice;
+        if (enabledParamSet.has('speed')) overrides.speed = cfg.audioSpeed;
+        if (enabledParamSet.has('response_format') && cfg.audioFormat) overrides.response_audio_format = cfg.audioFormat;
+      } else if (capCat === 'video') {
+        if (enabledParamSet.has('duration')) overrides.duration = cfg.videoDuration;
+        if (enabledParamSet.has('resolution') && cfg.videoResolution) overrides.resolution = cfg.videoResolution;
+        if (enabledParamSet.has('aspect_ratio') && cfg.videoAspectRatio) overrides.aspect_ratio = cfg.videoAspectRatio;
+        if (enabledParamSet.has('fps')) overrides.fps = cfg.videoFps;
+      }
 
       const res = await executeAppDryRun(runtimeMode, {
         appType: 'simple',
@@ -1305,18 +1348,44 @@ function SimpleAppStudio({
         capabilityId: cfg.capabilityId,
         modelId: selectedCap?.baseModel,
         userInput: maskedInput,
-        promptPreview: promptForModel,
+        promptPreview: assembledPreview.finalPrompt,
+        systemPrompt: assembledPreview.systemPrompt || undefined,
+        overrides,
+        demoDb: db,
       });
       appendTask(res.task);
       upsertSimpleApp({ ...app, name: name.trim() || app.name, desc: desc.trim(), iconUrl, calls: app.calls + 1 });
       const maskNote = guard.matchedRules.length > 0 ? `已命中脱敏/提醒规则：${guard.matchedRules.map((r) => r.name).join('、')}` : undefined;
       setTestResult({
         output: res.output,
+        mediaUrl: res.mediaUrl,
         latencyMs: res.latencyMs,
         taskId: res.task.id,
         guardrailNote: maskNote,
+        isFallbackMock: res.isFallbackMock,
+        fallbackReason: res.fallbackReason,
+        channelName: res.channelName,
       });
-      toast.success(`运行完成（${res.latencyMs}ms）`);
+      toast.success(
+        res.isFallbackMock
+          ? `Demo 降级模拟完成（${res.latencyMs}ms）`
+          : `真实渠道调用完成（${res.latencyMs}ms）`
+      );
+    } catch (err) {
+      setTestResult(null);
+      if (err instanceof ProductionInvokeError) {
+        if (err.task) appendTask(err.task);
+        setInvokeError({
+          message: err.message,
+          taskId: err.taskId,
+          errorCode: err.errorCode,
+        });
+        toast.error(err.taskId ? `调用失败（任务 ID: ${err.taskId}）` : err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : '模型调用失败，请检查模型与渠道配置';
+        setInvokeError({ message: msg });
+        toast.error(msg);
+      }
     } finally {
       setTesting(false);
     }
@@ -1454,11 +1523,37 @@ function SimpleAppStudio({
                 <h3 className="text-[13px] font-semibold text-[#111827]">AI 能力与模型参数</h3>
               </div>
               {selectedCap && (
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F3F4F6] text-[#4B5563]">
-                  底模：{selectedCap.baseModel}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded bg-[#F3F4F6] text-[#374151]">
+                    {boundModel && <ProviderIcon provider={boundModel.provider} size={13} />}
+                    <span>底模：{selectedCap.baseModel}</span>
+                  </span>
+                  {boundModel && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded ${
+                        boundModel.hyperparametersEnabled === false
+                          ? 'bg-[#F3F4F6] text-[#6B7280]'
+                          : 'bg-[#EFF6FF] text-[#2563EB]'
+                      }`}
+                    >
+                      {boundModel.hyperparametersEnabled === false
+                        ? '模型默认超参已禁用'
+                        : `继承模型超参 ${activeModelHpCount} 项`}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
+
+            {selectedCap && !modelReadiness.ready && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="font-medium">前置链路未就绪：</strong>
+                  {modelReadiness.reason}。{modelReadiness.suggestion}
+                </span>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-[#374151] mb-1.5">绑定能力</label>
@@ -2048,9 +2143,28 @@ function SimpleAppStudio({
                 </div>
               )}
 
-              <div className="pt-3 text-[#111827] whitespace-pre-wrap leading-relaxed flex-1">
-                {testResult ? testResult.output : '填写上方字段并点击「运行测试」查看生成效果。'}
-              </div>
+              {testResult?.isFallbackMock && (
+                <div className="mt-2.5">
+                  <DemoFallbackNotice reason={testResult.fallbackReason} channelName={testResult.channelName} />
+                </div>
+              )}
+
+              {invokeError ? (
+                <div className="mt-3">
+                  <ModelInvokeErrorCard error={invokeError} />
+                </div>
+              ) : (
+                <div className="pt-3 text-[#111827] whitespace-pre-wrap leading-relaxed flex-1">
+                  {testResult ? (
+                    <>
+                      <div>{testResult.output}</div>
+                      {testResult.mediaUrl && <MediaPreviewBlock mediaUrl={testResult.mediaUrl} category={capCat} />}
+                    </>
+                  ) : (
+                    '填写上方字段并点击「运行测试」查看生成效果。'
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2200,7 +2314,14 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
   });
 
   const [messages, setMessages] = useState<
-    { role: 'user' | 'assistant'; content: string; toolsUsed?: string[]; ragSources?: string[] }[]
+    {
+      role: 'user' | 'assistant';
+      content: string;
+      toolsUsed?: string[];
+      ragSources?: string[];
+      errorState?: InvokeErrorState;
+      fallbackReason?: string;
+    }[]
   >([
     {
       role: 'assistant',
@@ -2213,6 +2334,19 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
   const textCapabilities = db.capabilities.filter((c) => c.category === 'text');
   const textPresets = db.presets.filter((p) => p.category === 'text' || p.category === 'general');
   const selectedCap = db.capabilities.find((c) => c.id === form.capabilityId);
+  const chatBoundModel = useMemo(() => {
+    if (!selectedCap?.baseModel) return undefined;
+    const raw = db.models.find((m) => m.id === selectedCap.baseModel);
+    return raw ? normalizeModelConfig(raw) : undefined;
+  }, [db.models, selectedCap?.baseModel]);
+  const chatModelReadiness = useMemo(
+    () => getModelReadiness(chatBoundModel, db.channels, db.deployments),
+    [chatBoundModel, db.channels, db.deployments]
+  );
+  const toolsNeedFunctionCalling =
+    (form.enabledTools.length > 0 || form.enabledMCP.length > 0) &&
+    chatBoundModel &&
+    chatBoundModel.capabilities?.functionCalling === false;
 
   const handleApplyPreset = (presetId: string) => {
     const preset = db.presets.find((p) => p.id === presetId);
@@ -2308,10 +2442,12 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
         capabilityId: form.capabilityId,
         modelId: selectedCap?.baseModel,
         userInput: guard.sanitizedText,
-        promptPreview: `[System] ${form.systemPrompt.slice(0, 120)}\n[User] ${guard.sanitizedText}`,
+        promptPreview: guard.sanitizedText,
         systemPrompt: form.systemPrompt,
         enabledTools: attachedNames,
         ragSnippets: matchedDocs.map((d) => `${d.title}: ${d.snippet}`),
+        overrides: { temperature: form.temperature, max_tokens: form.maxTokens },
+        demoDb: db,
       });
       appendTask(res.task);
       const nextCount = form.conversations + 1;
@@ -2324,8 +2460,26 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
           content: res.output,
           toolsUsed: attachedNames.length > 0 ? attachedNames : undefined,
           ragSources: matchedDocs.length > 0 ? matchedDocs.map((d) => d.title) : undefined,
+          fallbackReason: res.isFallbackMock ? res.fallbackReason : undefined,
         },
       ]);
+    } catch (err) {
+      if (err instanceof ProductionInvokeError) {
+        if (err.task) appendTask(err.task);
+        setMessages((m) => [
+          ...m,
+          {
+            role: 'assistant',
+            content: '',
+            errorState: { message: err.message, taskId: err.taskId, errorCode: err.errorCode },
+          },
+        ]);
+        toast.error(err.taskId ? `对话调用失败（任务 ID: ${err.taskId}）` : err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : '对话调用失败';
+        setMessages((m) => [...m, { role: 'assistant', content: '', errorState: { message: msg } }]);
+        toast.error(msg);
+      }
     } finally {
       setSending(false);
     }
@@ -2406,7 +2560,32 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
 
           {/* 能力与人设 */}
           <section className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-4">
-            <h3 className="text-[13px] font-semibold text-[#111827]">能力与提示词</h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-[13px] font-semibold text-[#111827]">能力与提示词</h3>
+              {chatBoundModel && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded bg-[#F3F4F6] text-[#374151]">
+                  <ProviderIcon provider={chatBoundModel.provider} size={13} />
+                  <span>底模：{chatBoundModel.id}</span>
+                </span>
+              )}
+            </div>
+            {selectedCap && !chatModelReadiness.ready && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="font-medium">前置链路未就绪：</strong>
+                  {chatModelReadiness.reason}。{chatModelReadiness.suggestion}
+                </span>
+              </div>
+            )}
+            {toolsNeedFunctionCalling && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  当前已挂载内置工具或 MCP 连接器，但底模 <span className="font-mono">{chatBoundModel?.id}</span> 在模型配置中未启用 Function Calling 能力，运行时可能无法触发工具调用。
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-1">
                 <label className="block font-medium text-[#374151] mb-1">文本对话能力</label>
@@ -2629,25 +2808,36 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F9FAFB] text-xs">
             {messages.map((msg, idx) => (
               <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-[85%] rounded-xl px-3.5 py-2.5 whitespace-pre-wrap leading-relaxed ${
-                    msg.role === 'user'
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-white border border-[#E5E7EB] text-[#111827]'
-                  }`}
-                >
-                  {msg.ragSources && msg.ragSources.length > 0 && (
-                    <div className="mb-2 pb-1.5 border-b border-[#F3F4F6] text-[10px] text-[#059669]">
-                      引用知识库：{msg.ragSources.join('、')}
-                    </div>
-                  )}
-                  {msg.toolsUsed && msg.toolsUsed.length > 0 && (
-                    <div className="mb-2 pb-1.5 border-b border-[#F3F4F6] text-[10px] font-mono text-[#2563EB]">
-                      调用工具：{msg.toolsUsed.join(' · ')}
-                    </div>
-                  )}
-                  {msg.content}
-                </div>
+                {msg.errorState ? (
+                  <div className="max-w-[92%] w-full">
+                    <ModelInvokeErrorCard error={msg.errorState} compact />
+                  </div>
+                ) : (
+                  <div
+                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 whitespace-pre-wrap leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-white border border-[#E5E7EB] text-[#111827]'
+                    }`}
+                  >
+                    {msg.ragSources && msg.ragSources.length > 0 && (
+                      <div className="mb-2 pb-1.5 border-b border-[#F3F4F6] text-[10px] text-[#059669]">
+                        引用知识库：{msg.ragSources.join('、')}
+                      </div>
+                    )}
+                    {msg.toolsUsed && msg.toolsUsed.length > 0 && (
+                      <div className="mb-2 pb-1.5 border-b border-[#F3F4F6] text-[10px] font-mono text-[#2563EB]">
+                        调用工具：{msg.toolsUsed.join(' · ')}
+                      </div>
+                    )}
+                    {msg.fallbackReason && (
+                      <div className="mb-2">
+                        <DemoFallbackNotice reason={msg.fallbackReason} />
+                      </div>
+                    )}
+                    {msg.content}
+                  </div>
+                )}
               </div>
             ))}
           </div>

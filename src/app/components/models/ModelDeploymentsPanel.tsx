@@ -40,6 +40,8 @@ import {
   validateDeploymentPreflight,
 } from '../../utils/deploymentPlanner';
 import { ConfirmModal } from '../platform/ConfirmModal';
+import { GroupedModelSelect } from './GroupedModelSelect';
+import { normalizeModelConfig } from '../../utils/modelConfigRegistry';
 
 const STATUS_META: Record<ModelDeployment['status'], { label: string; cls: string }> = {
   running: { label: '服务运行中', cls: 'bg-[#ECFDF5] text-[#059669]' },
@@ -422,10 +424,27 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
     toast.success(`已选用本机缓存权重：${name}`);
   };
 
+  const matchedClosedSourceModel = useMemo(() => {
+    const candidates = [form.gatewayModelAlias.trim(), form.modelId.trim()]
+      .filter(Boolean)
+      .map((s) => s.toLowerCase());
+    if (candidates.length === 0) return null;
+    const hit = db.models.find((m) => candidates.includes(m.id.toLowerCase()));
+    if (!hit) return null;
+    const norm = normalizeModelConfig(hit);
+    return norm.isOpenSource ? null : norm;
+  }, [db.models, form.gatewayModelAlias, form.modelId]);
+
   const handleDeploySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
       toast.error('请填写部署服务名称');
+      return;
+    }
+    if (matchedClosedSourceModel) {
+      toast.error(
+        `模型「${matchedClosedSourceModel.id}」在模型配置中标记为闭源模型，不可私有化部署；请选用开源模型或先在模型配置中核实开源属性`
+      );
       return;
     }
     if (!preflight.passed) {
@@ -1111,8 +1130,55 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                   <span className="w-5 h-5 rounded-full bg-[#EFF6FF] text-[#2563EB] inline-flex items-center justify-center text-[11px] font-bold">
                     2
                   </span>
-                  模型权重来源与统一网关别名
+                  模型权重来源与统一网关别名（仅限开源模型）
                 </div>
+
+                {/* 从模型配置快速选用开源模型（闭源模型灰置禁用） */}
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    从「模型配置」快捷选用开源模型（闭源模型已自动禁用）
+                  </label>
+                  <GroupedModelSelect
+                    value={form.gatewayModelAlias}
+                    onChange={(modelId) => {
+                      const picked = db.models.find((m) => m.id === modelId);
+                      if (!picked) return;
+                      const inferred = inferModelParamBillions(picked.id);
+                      const defaultRepo =
+                        picked.id.includes('/')
+                          ? picked.id
+                          : picked.id.toLowerCase().includes('qwen')
+                            ? `Qwen/${picked.id}`
+                            : picked.id.toLowerCase().includes('deepseek')
+                              ? `deepseek-ai/${picked.id}`
+                              : picked.id;
+                      setForm((prev) => ({
+                        ...prev,
+                        modelId: picked.id,
+                        gatewayModelAlias: picked.id,
+                        modelSourceRepo: defaultRepo,
+                        modelParamBillions: inferred,
+                        name: `${picked.alias || picked.id} 推理服务`,
+                      }));
+                      toast.success(`已填充开源模型 ${picked.id}`);
+                    }}
+                    models={db.models}
+                    channels={db.channels}
+                    deployments={db.deployments || []}
+                    disabledReasonFn={(m) => (!m.isOpenSource ? '闭源模型不可私有化部署' : null)}
+                    placeholder="可选：按渠道浏览并快捷填充已登记的开源模型..."
+                  />
+                </div>
+
+                {matchedClosedSourceModel && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                    <div>
+                      <span className="font-semibold">前置阻断：</span>
+                      模型 <span className="font-mono font-semibold">{matchedClosedSourceModel.id}</span> 在「模型配置」中为<strong>闭源模型</strong>，无法拉取开放权重进行私有 GPU 部署。请更换为开源模型，或前往「模型管理 → 模型配置」修正该模型的开源属性。
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-1.5">
                   {SOURCE_OPTIONS.map((opt) => (

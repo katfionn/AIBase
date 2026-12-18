@@ -6,6 +6,7 @@ import {
   PlatformDatabase,
 } from '../types/platform';
 import { splitDocumentIntoChunks } from './ragChunker';
+import { normalizeModelConfig } from './modelConfigRegistry';
 
 function hydrateKnowledgeBases(kbs: KnowledgeBase[]): KnowledgeBase[] {
   return kbs.map((kb) => {
@@ -259,7 +260,7 @@ export function hydratePlatformDatabase(
   return {
     ...seed,
     ...candidate,
-    models: baseModels,
+    models: baseModels.map((m) => normalizeModelConfig(m)),
     channels: baseChannels,
     tasks: hydratedTasks,
     computeNodes: hydratedComputeNodes,

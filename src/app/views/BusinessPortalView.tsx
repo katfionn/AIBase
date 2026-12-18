@@ -9,8 +9,14 @@ import {
   type TaskRecord,
 } from '../types/platform';
 import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
-import { executeAppDryRun } from '../services/dataAdapter';
+import { executeAppDryRun, ProductionInvokeError } from '../services/dataAdapter';
 import { formatDateTime } from '../utils/formatDate';
+import {
+  DemoFallbackNotice,
+  MediaPreviewBlock,
+  ModelInvokeErrorCard,
+  type InvokeErrorState,
+} from '../components/platform/ModelInvokeErrorCard';
 
 interface PortalAppItem {
   id: string;
@@ -102,10 +108,24 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
   const [bizFieldValues, setBizFieldValues] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
   const [resultText, setResultText] = useState<string>('');
+  const [resultMediaUrl, setResultMediaUrl] = useState<string>('');
+  const [resultFallbackReason, setResultFallbackReason] = useState<string>('');
+  const [invokeError, setInvokeError] = useState<InvokeErrorState | null>(null);
   const [blockedReason, setBlockedReason] = useState<string>('');
 
   // 对话消息记录（按应用 ID 隔离）
-  const [chatHistory, setChatHistory] = useState<Record<string, { role: 'user' | 'assistant'; content: string; rag?: string[] }[]>>({});
+  const [chatHistory, setChatHistory] = useState<
+    Record<
+      string,
+      {
+        role: 'user' | 'assistant';
+        content: string;
+        rag?: string[];
+        errorState?: InvokeErrorState;
+        fallbackReason?: string;
+      }[]
+    >
+  >({});
 
   const handleRunStandardApp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,6 +146,9 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
 
     setRunning(true);
     setBlockedReason('');
+    setInvokeError(null);
+    setResultMediaUrl('');
+    setResultFallbackReason('');
     try {
       const capId =
         activeSimple?.config?.capabilityId ||
@@ -174,6 +197,7 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
         businessLine: biz.name,
         userInput: guard.sanitizedText,
         promptPreview: extraPairs ? `[参数：${extraPairs}] ${guard.sanitizedText}` : guard.sanitizedText,
+        demoDb: db,
       });
 
       appendTask(res.task);
@@ -182,7 +206,20 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
       if (activeWorkflow) upsertWorkflowApp({ ...activeWorkflow, runs: activeWorkflow.runs + 1 });
 
       setResultText(res.output);
+      setResultMediaUrl(res.mediaUrl || '');
+      setResultFallbackReason(res.isFallbackMock ? res.fallbackReason || '真实渠道请求失败' : '');
       toast.success(`执行完成，任务已归属至「${biz.name}」`);
+    } catch (err) {
+      setResultText('');
+      if (err instanceof ProductionInvokeError) {
+        if (err.task) appendTask(err.task);
+        setInvokeError({ message: err.message, taskId: err.taskId, errorCode: err.errorCode });
+        toast.error(err.taskId ? `调用失败（任务 ID: ${err.taskId}）` : err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : '执行失败';
+        setInvokeError({ message: msg });
+        toast.error(msg);
+      }
     } finally {
       setRunning(false);
     }
@@ -245,6 +282,7 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
         userInput: guard.sanitizedText,
         systemPrompt: activeChat.systemPrompt,
         ragSnippets: matched.map((m) => `${m.title}: ${m.content}`),
+        demoDb: db,
       });
       appendTask(res.task);
       upsertChatApp({ ...activeChat, conversations: activeChat.conversations + 1 });
@@ -257,9 +295,29 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
             role: 'assistant',
             content: res.output,
             rag: matched.length > 0 ? matched.map((m) => m.title) : undefined,
+            fallbackReason: res.isFallbackMock ? res.fallbackReason : undefined,
           },
         ],
       }));
+    } catch (err) {
+      if (err instanceof ProductionInvokeError) {
+        if (err.task) appendTask(err.task);
+        setChatHistory((prev) => ({
+          ...prev,
+          [activeChat.id]: [
+            ...(prev[activeChat.id] || []),
+            { role: 'assistant', content: '', errorState: { message: err.message, taskId: err.taskId, errorCode: err.errorCode } },
+          ],
+        }));
+        toast.error(err.taskId ? `对话调用失败（任务 ID: ${err.taskId}）` : err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : '对话调用失败';
+        setChatHistory((prev) => ({
+          ...prev,
+          [activeChat.id]: [...(prev[activeChat.id] || []), { role: 'assistant', content: '', errorState: { message: msg } }],
+        }));
+        toast.error(msg);
+      }
     } finally {
       setRunning(false);
     }
@@ -343,23 +401,34 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
                 </div>
               </div>
               <div className="flex-1 p-5 overflow-y-auto space-y-3 bg-[#F9FAFB] text-xs min-h-[380px]">
-                {(chatHistory[activeChat.id] || [{ role: 'assistant', content: `欢迎使用「${activeChat.name}」，请直接输入问题。` }]).map(
+                {(chatHistory[activeChat.id] || [{ role: 'assistant' as const, content: `欢迎使用「${activeChat.name}」，请直接输入问题。` }]).map(
                   (msg, idx) => (
                     <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <div
-                        className={`max-w-[80%] rounded-xl px-4 py-2.5 whitespace-pre-wrap leading-relaxed ${
-                          msg.role === 'user'
-                            ? 'bg-[#2563EB] text-white'
-                            : 'bg-white border border-[#E5E7EB] text-[#111827]'
-                        }`}
-                      >
-                        {msg.rag && msg.rag.length > 0 && (
-                          <div className="mb-1.5 pb-1 border-b border-[#F3F4F6] text-[10px] text-[#059669]">
-                            知识库引用：{msg.rag.join('、')}
-                          </div>
-                        )}
-                        {msg.content}
-                      </div>
+                      {msg.errorState ? (
+                        <div className="max-w-[85%] w-full">
+                          <ModelInvokeErrorCard error={msg.errorState} compact />
+                        </div>
+                      ) : (
+                        <div
+                          className={`max-w-[80%] rounded-xl px-4 py-2.5 whitespace-pre-wrap leading-relaxed ${
+                            msg.role === 'user'
+                              ? 'bg-[#2563EB] text-white'
+                              : 'bg-white border border-[#E5E7EB] text-[#111827]'
+                          }`}
+                        >
+                          {msg.rag && msg.rag.length > 0 && (
+                            <div className="mb-1.5 pb-1 border-b border-[#F3F4F6] text-[10px] text-[#059669]">
+                              知识库引用：{msg.rag.join('、')}
+                            </div>
+                          )}
+                          {msg.fallbackReason && (
+                            <div className="mb-2">
+                              <DemoFallbackNotice reason={msg.fallbackReason} />
+                            </div>
+                          )}
+                          {msg.content}
+                        </div>
+                      )}
                     </div>
                   )
                 )}
@@ -489,6 +558,10 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
                   </div>
                 )}
 
+                {invokeError && <ModelInvokeErrorCard error={invokeError} />}
+
+                {resultFallbackReason && <DemoFallbackNotice reason={resultFallbackReason} />}
+
                 {resultText && (
                   <div className="rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] p-4 space-y-2">
                     <div className="flex items-center gap-1.5 text-[#059669] font-medium">
@@ -496,6 +569,7 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
                       <span>执行结果</span>
                     </div>
                     <div className="text-[#111827] whitespace-pre-wrap leading-relaxed">{resultText}</div>
+                    {resultMediaUrl && <MediaPreviewBlock mediaUrl={resultMediaUrl} />}
                   </div>
                 )}
               </form>
