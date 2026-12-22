@@ -1,19 +1,1965 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AIbase - AI能力统筹平台</title>
-    <meta name="description" content="企业级 AI 能力统筹平台 — 统一编排模型渠道、能力封装、应用工厂、业务线授权与运行监控" />
-    <meta property="og:title" content="AIbase - AI能力统筹平台" />
-    <meta property="og:description" content="零代码模块化组装文本、生图、音频、视频 AI 能力，实现配置即生效与数据全链路闭环" />
-    <style>
-      html, body { height: 100%; margin: 0; }
-      #root { height: 100%; }
-    </style>
-  </head>
-  <body class="bg-[#F7F8FA] text-[#111827] antialiased">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<html lang="zh-CN" data-type="software" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <meta name="color-scheme" content="dark light" />
+  <title>AIbase — 企业级 AI 能力统筹与运维平台</title>
+  <meta name="description" content="AIbase 统一收敛开放 API 网关、DAG 应用编排、多模态能力中心、知识库 RAG 与云端 Linux GPU 算力全生命周期运维。开箱即用，可插拔多引擎存储。" />
+  <meta property="og:title" content="AIbase — 企业级 AI 能力统筹与运维平台" />
+  <meta property="og:description" content="一套底座，统筹企业全链路 AI 能力。支持双部署形态、4 大可插拔存储域与 AES-256-GCM 全链路加密。" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070B14'/%3E%3Cpath d='M16 6L26 24H21.2L16 14.2L10.8 24H6L16 6Z' fill='%2338BDF8'/%3E%3Ccircle cx='16' cy='21.5' r='2.5' fill='%236366F1'/%3E%3C/svg%3E" />
+
+  <!-- 链接配置文件：修改同目录下的 config.js 即可自定义「体验 Demo」与「开始使用」跳转地址 -->
+  <script src="./config.js"></script>
+
+  <style>
+    /* ==========================================================================
+       1. Design Tokens — Baoyu Design + ASUS TW Flagship + CasaOS Clarity
+       ========================================================================== */
+    :root {
+      --bg-canvas: #06080f;
+      --bg-elevated: #0c101b;
+      --bg-surface: #111726;
+      --bg-surface-hover: #161e31;
+      --bg-glass: rgba(12, 16, 27, 0.72);
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f4f7fb;
+      --text-secondary: #94a3b8;
+      --text-tertiary: #64748b;
+      --accent-blue: #3b82f6;
+      --accent-cyan: #06b6d4;
+      --accent-indigo: #6366f1;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-glow: rgba(56, 189, 248, 0.14);
+      --cta-bg: #f8fafc;
+      --cta-text: #06080f;
+      --cta-hover: #e2e8f0;
+      --code-bg: #080c16;
+      --shadow-frame: 0 28px 80px -20px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --container-max: 1200px;
+      --gutter: clamp(20px, 4vw, 40px);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #f8fafc;
+      --bg-elevated: #ffffff;
+      --bg-surface: #f1f5f9;
+      --bg-surface-hover: #e2e8f0;
+      --bg-glass: rgba(248, 250, 252, 0.82);
+      --border-hairline: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text-primary: #0b1120;
+      --text-secondary: #475569;
+      --text-tertiary: #64748b;
+      --accent-glow: rgba(59, 130, 246, 0.1);
+      --cta-bg: #0b1120;
+      --cta-text: #ffffff;
+      --cta-hover: #1e293b;
+      --code-bg: #0f172a;
+      --shadow-frame: 0 24px 64px -20px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+
+    /* ==========================================================================
+       2. Reset & Modern Base (Zero CLS, Crisp Typography)
+       ========================================================================== */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+    }
+
+    body {
+      margin: 0;
+      line-height: 1.6;
+      overflow-x: clip;
+      background-color: var(--bg-canvas);
+      transition: background-color 0.25s var(--ease-out), color 0.25s var(--ease-out);
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+    code, pre, .mono { font-family: var(--font-mono); }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--container-max);
+      margin-inline: auto;
+      padding-inline: var(--gutter);
+    }
+
+    /* Below-the-fold rendering optimization (Chrome Modern Web) */
+    .cv-section {
+      content-visibility: auto;
+      contain-intrinsic-size: 1px 760px;
+    }
+
+    /* ==========================================================================
+       3. Sticky Glassmorphic Header
+       ========================================================================== */
+    .site-header {
+      position: fixed;
+      top: 0;
+      inset-inline: 0;
+      z-index: 50;
+      height: 68px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border-bottom: 1px solid var(--border-hairline);
+      transition: background-color 0.25s var(--ease-out), border-color 0.25s var(--ease-out);
+    }
+
+    .header-inner {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.0625rem;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 16px rgba(14, 165, 233, 0.32);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+    }
+
+    .nav-link {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      position: relative;
+      padding-block: 4px;
+      transition: color 0.18s ease;
+    }
+
+    .nav-link::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: 1.5px;
+      background: var(--accent-cyan);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.22s var(--ease-out);
+    }
+
+    .nav-link:hover, .nav-link:focus-visible { color: var(--text-primary); }
+    .nav-link:hover::after { transform: scaleX(1); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* ==========================================================================
+       4. Precision Buttons (TasteSkill Rule 5: Step on Hover, Press on Click)
+       ========================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 15px;
+      border-radius: 10px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: transform 0.16s var(--ease-out), background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      will-change: transform;
+    }
+
+    .btn:hover { transform: translateY(-1.5px); }
+    .btn:active { transform: translateY(0.5px) scale(0.985); }
+
+    .btn-lg {
+      height: 46px;
+      padding: 0 22px;
+      font-size: 0.9375rem;
+      border-radius: 12px;
+    }
+
+    .btn-primary {
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      box-shadow: 0 6px 20px -6px rgba(56, 189, 248, 0.35);
+    }
+    .btn-primary:hover { background: var(--cta-hover); }
+
+    .btn-demo {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.16), rgba(99, 102, 241, 0.16));
+      border-color: rgba(56, 189, 248, 0.34);
+      color: var(--text-primary);
+    }
+    .btn-demo:hover {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.24), rgba(99, 102, 241, 0.24));
+      border-color: rgba(56, 189, 248, 0.58);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--border-hairline);
+      color: var(--text-primary);
+    }
+    .btn-ghost:hover {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 10px;
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .icon-btn:hover {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-emerald);
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse-ring 2.4s infinite;
+    }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+      70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Mobile menu button & drawer */
+    .mobile-toggle { display: none; }
+    .mobile-drawer {
+      display: none;
+      position: fixed;
+      top: 68px;
+      inset-inline: 0;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 20px var(--gutter) 28px;
+      z-index: 49;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+    }
+    .mobile-drawer.open { display: flex; }
+
+    /* ==========================================================================
+       5. Hero Section — One Section Per Screen + Live Product App Frame
+       ========================================================================== */
+    .hero {
+      position: relative;
+      min-height: 100svh;
+      padding: 112px 0 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* ASUS TW Optical Spotlight + Subtle Engineering Grid */
+    .hero-backdrop {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(62% 48% at 50% 0%, rgba(14, 165, 233, 0.16) 0%, rgba(99, 102, 241, 0.06) 45%, transparent 75%),
+        linear-gradient(to right, var(--border-hairline) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--border-hairline) 1px, transparent 1px);
+      background-size: 100% 100%, 64px 64px, 64px 64px;
+      mask-image: radial-gradient(ellipse 85% 65% at 50% 18%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 65% at 50% 18%, #000 35%, transparent 100%);
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .eyebrow-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      margin-bottom: 22px;
+    }
+
+    .eyebrow-pill strong {
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    .hero-title {
+      margin: 0 0 18px;
+      max-width: 920px;
+      font-size: clamp(2.35rem, 5.2vw, 4.35rem);
+      font-weight: 800;
+      line-height: 1.09;
+      letter-spacing: -0.035em;
+    }
+
+    .title-gradient {
+      background: linear-gradient(120deg, var(--text-primary) 28%, #38bdf8 72%, #818cf8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-theme="light"] .title-gradient {
+      background: linear-gradient(120deg, #0b1120 25%, #0284c7 75%, #4f46e5 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      margin: 0 0 30px;
+      max-width: 680px;
+      font-size: clamp(1rem, 1.45vw, 1.15rem);
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 44px;
+    }
+
+    /* Hero single-pass entrance (TasteSkill data-enter) */
+    [data-enter] {
+      opacity: 0;
+      transform: translateY(14px);
+      animation: hero-enter 0.65s var(--ease-out) forwards;
+    }
+    [data-enter="1"] { animation-delay: 0.04s; }
+    [data-enter="2"] { animation-delay: 0.11s; }
+    [data-enter="3"] { animation-delay: 0.18s; }
+    [data-enter="4"] { animation-delay: 0.25s; }
+    [data-enter="5"] { animation-delay: 0.34s; }
+
+    @keyframes hero-enter {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ==========================================================================
+       6. Hero Interactive Product App-Frame (Real AIbase Console UI)
+       ========================================================================== */
+    .app-frame {
+      width: 100%;
+      border-radius: var(--radius-lg);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-frame);
+      overflow: hidden;
+      text-align: left;
+    }
+
+    .app-topbar {
+      height: 44px;
+      padding: 0 16px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .window-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .window-dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+
+    .app-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-canvas);
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid var(--border-hairline);
+    }
+
+    .app-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 6px;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .app-tab[aria-selected="true"] {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .app-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .app-body {
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      min-height: 356px;
+    }
+
+    .app-sidebar {
+      border-right: 1px solid var(--border-hairline);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.01);
+    }
+
+    .sidebar-group-label {
+      font-size: 0.6875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-tertiary);
+      padding: 10px 10px 4px;
+      font-weight: 600;
+    }
+
+    .sidebar-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      border: 0;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .sidebar-item:hover { background: var(--bg-surface); color: var(--text-primary); }
+    .sidebar-item.active {
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    .app-stage {
+      padding: 22px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stage-panel { display: none; }
+    .stage-panel.active {
+      display: block;
+      animation: panel-fade 0.28s var(--ease-out);
+    }
+
+    @keyframes panel-fade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .stage-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .stage-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .stage-meta {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+    }
+    .chip-cyan { color: var(--accent-cyan); border-color: rgba(6, 182, 212, 0.3); }
+    .chip-emerald { color: var(--accent-emerald); border-color: rgba(16, 185, 129, 0.3); }
+
+    /* DAG Visual inside Hero Frame */
+    .dag-canvas {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .dag-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .pulse-line {
+      stroke-dasharray: 6 8;
+      animation: dash-flow 2.8s linear infinite;
+    }
+
+    @keyframes dash-flow {
+      to { stroke-dashoffset: -56; }
+    }
+
+    /* GPU Nodes Panel */
+    .node-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .node-card {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      padding: 15px;
+    }
+
+    .node-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .vram-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      overflow: hidden;
+      margin: 8px 0 10px;
+    }
+    .vram-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-indigo));
+    }
+
+    .node-metrics {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    /* API Gateway Panel */
+    .api-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 14px;
+    }
+
+    .api-code-box {
+      background: var(--code-bg);
+      color: #e2e8f0;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      padding: 15px;
+      font-size: 0.77rem;
+      line-height: 1.65;
+      overflow-x: auto;
+    }
+
+    .api-log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .api-log-row {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.76rem;
+    }
+
+    /* ==========================================================================
+       7. ASUS TW Flagship Spec Strip
+       ========================================================================== */
+    .spec-strip {
+      padding: 28px 0 88px;
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .spec-tile {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 24px 22px;
+      transition: transform 0.2s var(--ease-out), border-color 0.2s ease;
+    }
+    .spec-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+
+    .spec-value {
+      font-size: clamp(1.75rem, 2.8vw, 2.35rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 8px;
+      background: linear-gradient(135deg, var(--text-primary), var(--accent-cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .spec-label {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+
+    .spec-desc {
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    /* ==========================================================================
+       8. Section Header Standard (Equal Edges, Editorial Pacing)
+       ========================================================================== */
+    .section-block {
+      padding: 96px 0;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 48px;
+    }
+
+    .section-kicker {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent-cyan);
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      margin: 0 0 14px;
+      font-size: clamp(1.85rem, 3.6vw, 2.85rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.14;
+    }
+
+    .section-lead {
+      margin: 0;
+      font-size: 1.02rem;
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    /* ==========================================================================
+       9. Bento Grid Showcase (Pointer Spotlight + Crisp Hairlines)
+       ========================================================================== */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .bento-card {
+      position: relative;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      transition: transform 0.22s var(--ease-out), border-color 0.22s ease;
+    }
+
+    /* Chrome Modern Web Interactive Spotlight Reveal */
+    .bento-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 0%), var(--accent-glow), transparent 70%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+    .bento-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+    .bento-card:hover::before { opacity: 1; }
+
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+    .span-4 { grid-column: span 4; }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      display: grid;
+      place-items: center;
+      color: var(--accent-cyan);
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      margin: 0 0 8px;
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .card-text {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      line-height: 1.62;
+    }
+
+    .card-visual-box {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tech-pill {
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       10. Dual Deployment Architecture (Production vs Static Demo)
+       ========================================================================== */
+    .dual-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .mode-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .mode-card.featured {
+      border-color: rgba(56, 189, 248, 0.35);
+      background: linear-gradient(180deg, rgba(14, 165, 233, 0.06) 0%, var(--bg-elevated) 55%);
+    }
+
+    .mode-tag {
+      display: inline-flex;
+      align-self: flex-start;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent-cyan);
+    }
+
+    .mode-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mode-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .mode-list svg {
+      flex-shrink: 0;
+      margin-top: 3px;
+      color: var(--accent-cyan);
+    }
+
+    /* ==========================================================================
+       11. Pluggable 4-Domain Storage Matrix
+       ========================================================================== */
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .domain-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: transform 0.2s var(--ease-out), border-color 0.2s ease;
+    }
+    .domain-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+
+    .domain-num {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      letter-spacing: 0.08em;
+    }
+
+    .domain-name {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .engine-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .engine-badge {
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+    }
+    .engine-badge.default {
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    /* ==========================================================================
+       12. CasaOS-Style One-Command Rapid Deployment
+       ========================================================================== */
+    .deploy-shell {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-frame);
+    }
+
+    .deploy-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      overflow-x: auto;
+    }
+
+    .deploy-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .deploy-tab:hover { color: var(--text-primary); }
+    .deploy-tab[aria-selected="true"] {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .deploy-body {
+      padding: 24px;
+      background: var(--code-bg);
+      color: #e2e8f0;
+      position: relative;
+    }
+
+    .deploy-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .deploy-note {
+      font-size: 0.85rem;
+      color: #94a3b8;
+    }
+
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.12); }
+    .copy-btn:active { transform: scale(0.97); }
+
+    .deploy-pre {
+      margin: 0;
+      font-size: 0.86rem;
+      line-height: 1.75;
+      overflow-x: auto;
+      color: #e2e8f0;
+    }
+
+    /* ==========================================================================
+       13. Closing CTA Band & Clean Footer
+       ========================================================================== */
+    .cta-band {
+      padding: 88px 0;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .cta-panel {
+      position: relative;
+      border-radius: 26px;
+      padding: clamp(36px, 6vw, 68px) clamp(24px, 5vw, 56px);
+      background:
+        radial-gradient(75% 110% at 50% 0%, rgba(14, 165, 233, 0.18), transparent 70%),
+        var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      text-align: center;
+      overflow: hidden;
+    }
+
+    .cta-panel h2 {
+      margin: 0 0 14px;
+      font-size: clamp(1.85rem, 3.6vw, 2.8rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+
+    .cta-panel p {
+      margin: 0 auto 30px;
+      max-width: 580px;
+      color: var(--text-secondary);
+      font-size: 1.02rem;
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border-hairline);
+      padding: 34px 0 48px;
+      font-size: 0.85rem;
+      color: var(--text-tertiary);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .footer-links a:hover { color: var(--text-primary); }
+
+    /* ==========================================================================
+       14. Scroll-Driven Reveal (Chrome Modern Web + Graceful Fallback)
+       ========================================================================== */
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s var(--ease-out), transform 0.55s var(--ease-out);
+    }
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ==========================================================================
+       15. Responsive Breakpoints (1024 / 768 / 390)
+       ========================================================================== */
+    @media (max-width: 1024px) {
+      .spec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .matrix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
+      .app-body { grid-template-columns: 1fr; }
+      .app-sidebar { display: none; }
+    }
+
+    @media (max-width: 820px) {
+      .nav-links, .header-actions .desktop-only { display: none; }
+      .mobile-toggle { display: grid; }
+      .dual-grid { grid-template-columns: 1fr; }
+      .node-grid, .api-grid { grid-template-columns: 1fr; }
+      .app-status-badge { display: none; }
+    }
+
+    @media (max-width: 520px) {
+      .hero { padding: 96px 0 48px; }
+      .spec-grid, .matrix-grid { grid-template-columns: 1fr; }
+      .hero-cta-row { flex-direction: column; width: 100%; }
+      .hero-cta-row .btn { width: 100%; }
+      .app-tabs { width: 100%; justify-content: space-between; }
+      .app-tab { flex: 1; padding: 5px 6px; font-size: 0.72rem; }
+      .window-dots { display: none; }
+      .section-block { padding: 68px 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+      [data-enter], .reveal { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================================================================
+       Header Navigation
+       ====================================================================== -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#" class="brand" aria-label="AIbase 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3L21 20H16.6L12 11.2L7.4 20H3L12 3Z" fill="#ffffff"/>
+            <circle cx="12" cy="17.8" r="2.2" fill="#e0f2fe"/>
+          </svg>
+        </span>
+        <span>AIbase</span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a class="nav-link" href="#capabilities">核心能力</a>
+        <a class="nav-link" href="#dual-mode">双部署形态</a>
+        <a class="nav-link" href="#storage-matrix">多引擎存储</a>
+        <a class="nav-link" href="#deploy">极速部署</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+
+        <a class="btn btn-ghost desktop-only" data-link="github" href="https://github.com/katfionn/AIBase/" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+
+        <a class="btn btn-demo desktop-only" data-link="demo" href="https://demo.example.com/aibase" target="_blank" rel="noopener noreferrer">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>体验 Demo</span>
+        </a>
+
+        <a class="btn btn-primary desktop-only" data-link="start" href="https://docs.example.com/aibase/getting-started" target="_blank" rel="noopener noreferrer">
+          <span>开始使用</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+
+        <button class="icon-btn mobile-toggle" id="mobileMenuBtn" type="button" aria-label="展开菜单" aria-expanded="false" aria-controls="mobileDrawer">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Navigation Drawer -->
+  <div class="mobile-drawer" id="mobileDrawer" role="dialog" aria-label="移动端导航">
+    <a class="nav-link" href="#capabilities">核心能力</a>
+    <a class="nav-link" href="#dual-mode">双部署形态</a>
+    <a class="nav-link" href="#storage-matrix">多引擎存储</a>
+    <a class="nav-link" href="#deploy">极速部署</a>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px;">
+      <a class="btn btn-primary" data-link="start" href="https://docs.example.com/aibase/getting-started" target="_blank" rel="noopener noreferrer">开始使用</a>
+      <a class="btn btn-demo" data-link="demo" href="https://demo.example.com/aibase" target="_blank" rel="noopener noreferrer">体验 Demo</a>
+      <a class="btn btn-ghost" data-link="github" href="https://github.com/katfionn/AIBase/" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+    </div>
+  </div>
+
+  <main>
+    <!-- ====================================================================
+         Section 1: Full-Screen Hero + Interactive Product Console
+         ==================================================================== -->
+    <section class="hero">
+      <div class="hero-backdrop" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <div class="eyebrow-pill" data-enter="1">
+          <strong>AIbase</strong>
+          <span>企业级 AI 能力统筹与运维平台</span>
+        </div>
+
+        <h1 class="hero-title" data-enter="2">
+          一套底座，统筹企业<span class="title-gradient">全链路 AI 能力</span>
+        </h1>
+
+        <p class="hero-sub" data-enter="3">
+          统一收敛开放 API 网关、DAG 应用编排、多模态能力中心、知识库 RAG 与云端 Linux GPU 算力全生命周期运维。开箱即用，可插拔多引擎，零厂商锁定。
+        </p>
+
+        <div class="hero-cta-row" data-enter="4">
+          <a class="btn btn-primary btn-lg" data-link="start" href="https://docs.example.com/aibase/getting-started" target="_blank" rel="noopener noreferrer">
+            <span>开始使用</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </a>
+          <a class="btn btn-demo btn-lg" data-link="demo" href="https://demo.example.com/aibase" target="_blank" rel="noopener noreferrer">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>体验 Demo</span>
+          </a>
+          <a class="btn btn-ghost btn-lg" data-link="github" href="https://github.com/katfionn/AIBase/" target="_blank" rel="noopener noreferrer">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+
+        <!-- Live Interactive AIbase Console UI -->
+        <div class="app-frame" data-enter="5" aria-label="AIbase 控制台实时交互预览">
+          <div class="app-topbar">
+            <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+
+            <div class="app-tabs" role="tablist" aria-label="控制台模块切换">
+              <button class="app-tab" role="tab" aria-selected="true" data-stage="dag">DAG 应用编排</button>
+              <button class="app-tab" role="tab" aria-selected="false" data-stage="gpu">GPU 算力与模型</button>
+              <button class="app-tab" role="tab" aria-selected="false" data-stage="gateway">开放 API 网关</button>
+            </div>
+
+            <div class="app-status-badge mono">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>AES-256-GCM · Healthy</span>
+            </div>
+          </div>
+
+          <div class="app-body">
+            <aside class="app-sidebar" aria-label="控制台导航示例">
+              <div class="sidebar-group-label">应用与网关</div>
+              <button class="sidebar-item active" data-stage-trigger="dag"><span>DAG 工作流工作室</span><span class="mono">4</span></button>
+              <button class="sidebar-item" data-stage-trigger="gateway"><span>开放 API /v1/*</span><span class="mono">ON</span></button>
+              <div class="sidebar-group-label">算力与知识</div>
+              <button class="sidebar-item" data-stage-trigger="gpu"><span>Linux GPU 算力节点</span><span class="mono">2</span></button>
+              <button class="sidebar-item" data-stage-trigger="dag"><span>知识库 RAG 与评测</span><span class="mono">pgv</span></button>
+              <div class="sidebar-group-label">安全与审计</div>
+              <button class="sidebar-item" data-stage-trigger="gateway"><span>安全护栏与限流</span><span class="mono">100%</span></button>
+            </aside>
+
+            <div class="app-stage">
+              <!-- Panel 1: DAG Workflow -->
+              <div class="stage-panel active" id="stage-dag" role="tabpanel">
+                <div class="stage-header">
+                  <h2 class="stage-title">企业客服知识问答 · DAG 编排流水线</h2>
+                  <div class="stage-meta">
+                    <span class="chip chip-cyan">WorkflowStudio</span>
+                    <span class="chip chip-emerald">配置即生效</span>
+                    <span class="chip mono tabular">P95 142ms</span>
+                  </div>
+                </div>
+                <div class="dag-canvas">
+                  <svg class="dag-svg" viewBox="0 0 820 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="DAG 工作流数据流转示意图">
+                    <defs>
+                      <linearGradient id="flowGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#06b6d4"/>
+                        <stop offset="100%" stop-color="#6366f1"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M168 110 C205 110, 210 56, 250 56" stroke="url(#flowGrad)" stroke-width="2" stroke-opacity="0.45"/>
+                    <path d="M168 110 C205 110, 210 56, 250 56" stroke="#38bdf8" stroke-width="2.2" class="pulse-line"/>
+
+                    <path d="M168 110 C205 110, 210 164, 250 164" stroke="url(#flowGrad)" stroke-width="2" stroke-opacity="0.45"/>
+                    <path d="M168 110 C205 110, 210 164, 250 164" stroke="#818cf8" stroke-width="2.2" class="pulse-line"/>
+
+                    <path d="M430 56 C470 56, 470 110, 510 110" stroke="url(#flowGrad)" stroke-width="2" stroke-opacity="0.45"/>
+                    <path d="M430 56 C470 56, 470 110, 510 110" stroke="#38bdf8" stroke-width="2.2" class="pulse-line"/>
+
+                    <path d="M430 164 C470 164, 470 110, 510 110" stroke="url(#flowGrad)" stroke-width="2" stroke-opacity="0.45"/>
+                    <path d="M430 164 C470 164, 470 110, 510 110" stroke="#818cf8" stroke-width="2.2" class="pulse-line"/>
+
+                    <path d="M668 110 L708 110" stroke="#10b981" stroke-width="2.2" class="pulse-line"/>
+
+                    <rect x="12" y="76" width="156" height="68" rx="12" fill="var(--bg-elevated)" stroke="var(--border-strong)"/>
+                    <circle cx="30" cy="98" r="4" fill="#38bdf8"/>
+                    <text x="42" y="102" fill="var(--text-primary)" font-size="13" font-weight="700">业务线入口</text>
+                    <text x="26" y="124" fill="var(--text-secondary)" font-size="11" font-family="ui-monospace, monospace">POST /v1/workflows</text>
+
+                    <rect x="250" y="22" width="180" height="68" rx="12" fill="var(--bg-elevated)" stroke="rgba(16,185,129,0.45)"/>
+                    <circle cx="268" cy="44" r="4" fill="#10b981"/>
+                    <text x="280" y="48" fill="var(--text-primary)" font-size="13" font-weight="700">安全护栏规则</text>
+                    <text x="264" y="70" fill="var(--text-secondary)" font-size="11">敏感词 / PII 实时拦截</text>
+
+                    <rect x="250" y="130" width="180" height="68" rx="12" fill="var(--bg-elevated)" stroke="rgba(99,102,241,0.45)"/>
+                    <circle cx="268" cy="152" r="4" fill="#818cf8"/>
+                    <text x="280" y="156" fill="var(--text-primary)" font-size="13" font-weight="700">知识库 RAG 检索</text>
+                    <text x="264" y="178" fill="var(--text-secondary)" font-size="11">pgvector / Qdrant Top-K</text>
+
+                    <rect x="510" y="76" width="158" height="68" rx="12" fill="var(--bg-elevated)" stroke="rgba(56,189,248,0.5)"/>
+                    <circle cx="528" cy="98" r="4" fill="#06b6d4"/>
+                    <text x="540" y="102" fill="var(--text-primary)" font-size="13" font-weight="700">多模型路由</text>
+                    <text x="524" y="124" fill="var(--text-secondary)" font-size="11">vLLM · 云端渠道容灾</text>
+
+                    <rect x="708" y="76" width="100" height="68" rx="12" fill="var(--bg-elevated)" stroke="rgba(16,185,129,0.5)"/>
+                    <text x="726" y="105" fill="#10b981" font-size="13" font-weight="700">SSE 流式</text>
+                    <text x="726" y="125" fill="var(--text-secondary)" font-size="11">审计落库</text>
+                  </svg>
+                </div>
+              </div>
+
+              <!-- Panel 2: Linux GPU & Model Deployment -->
+              <div class="stage-panel" id="stage-gpu" role="tabpanel">
+                <div class="stage-header">
+                  <h2 class="stage-title">云端 Linux GPU 算力节点 · 真实 SSH2 纳管</h2>
+                  <div class="stage-meta">
+                    <span class="chip chip-emerald">Agent 心跳正常</span>
+                    <span class="chip mono">vLLM · SGLang · Ollama · LLaMA-Factory</span>
+                  </div>
+                </div>
+                <div class="node-grid">
+                  <div class="node-card">
+                    <div class="node-head">
+                      <span>gpu-prod-sh-01 · 4× A100 80G</span>
+                      <span class="chip chip-emerald mono">RUNNING</span>
+                    </div>
+                    <div class="vram-bar"><div class="vram-fill" style="width:74%"></div></div>
+                    <div class="node-metrics mono tabular">
+                      <span>推理引擎：vLLM 0.8</span>
+                      <span>显存：236 / 320 GB</span>
+                    </div>
+                  </div>
+                  <div class="node-card">
+                    <div class="node-head">
+                      <span>gpu-train-bj-02 · 2× H100 80G</span>
+                      <span class="chip chip-cyan mono">TRAINING</span>
+                    </div>
+                    <div class="vram-bar"><div class="vram-fill" style="width:88%"></div></div>
+                    <div class="node-metrics mono tabular">
+                      <span>框架：LLaMA-Factory</span>
+                      <span>LoRA Step 1,420 / 1,600</span>
+                    </div>
+                  </div>
+                  <div class="node-card">
+                    <div class="node-head">
+                      <span>edge-infer-03 · 1× RTX 4090</span>
+                      <span class="chip chip-emerald mono">ONLINE</span>
+                    </div>
+                    <div class="vram-bar"><div class="vram-fill" style="width:52%"></div></div>
+                    <div class="node-metrics mono tabular">
+                      <span>推理引擎：SGLang / Ollama</span>
+                      <span>延迟：38ms TTFT</span>
+                    </div>
+                  </div>
+                  <div class="node-card">
+                    <div class="node-head">
+                      <span>eval-suite-runner · 模型评测</span>
+                      <span class="chip mono">READY</span>
+                    </div>
+                    <div class="vram-bar"><div class="vram-fill" style="width:31%"></div></div>
+                    <div class="node-metrics mono tabular">
+                      <span>数据集：企业 QA 基准集</span>
+                      <span>准确率：96.4%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Panel 3: Open API Gateway -->
+              <div class="stage-panel" id="stage-gateway" role="tabpanel">
+                <div class="stage-header">
+                  <h2 class="stage-title">开放 API 网关 (/v1/*) · 统一鉴权与限流</h2>
+                  <div class="stage-meta">
+                    <span class="chip chip-cyan">OpenAI 协议兼容</span>
+                    <span class="chip mono">Redis / Local 限流</span>
+                  </div>
+                </div>
+                <div class="api-grid">
+                  <div class="api-code-box mono">
+<span style="color:#38bdf8">curl</span> -X POST https://aibase.internal/v1/chat/completions \
+  -H <span style="color:#a5f3fc">"Authorization: Bearer ab_live_••••••••"</span> \
+  -H <span style="color:#a5f3fc">"X-Business-Line: retail-copilot"</span> \
+  -d '{
+    <span style="color:#818cf8">"model"</span>: <span style="color:#34d399">"aibase-rag-router"</span>,
+    <span style="color:#818cf8">"guardrail"</span>: <span style="color:#f59e0b">true</span>,
+    <span style="color:#818cf8">"stream"</span>: <span style="color:#f59e0b">true</span>
+  }'
+                  </div>
+                  <div class="api-log-list mono tabular">
+                    <div class="api-log-row">
+                      <span>POST /v1/chat/completions</span>
+                      <span style="color:#10b981">200 · 118ms</span>
+                    </div>
+                    <div class="api-log-row">
+                      <span>POST /v1/images/generations</span>
+                      <span style="color:#10b981">200 · 1.42s</span>
+                    </div>
+                    <div class="api-log-row">
+                      <span>POST /v1/rag/search</span>
+                      <span style="color:#38bdf8">200 · 24ms</span>
+                    </div>
+                    <div class="api-log-row">
+                      <span>GUARDRAIL · PII_MASK</span>
+                      <span style="color:#f59e0b">INTERCEPTED</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 2: ASUS TW Flagship Spec Strip
+         ==================================================================== -->
+    <section class="spec-strip" aria-label="核心架构指标">
+      <div class="container">
+        <div class="spec-grid">
+          <div class="spec-tile reveal">
+            <div class="spec-value tabular">19 + 4</div>
+            <div class="spec-label">表级自动幂等迁移</div>
+            <p class="spec-desc">19 张业务实体表与 4 张高频审计日志表首次启动自动建表，亦支持 DBA 预审 SQL 初始化。</p>
+          </div>
+          <div class="spec-tile reveal">
+            <div class="spec-value tabular">4 × 4</div>
+            <div class="spec-label">可插拔存储与向量引擎</div>
+            <p class="spec-desc">业务库、日志库、RAG 向量库与缓存层按服务域解耦，本地伴随或外接云库自由切换。</p>
+          </div>
+          <div class="spec-tile reveal">
+            <div class="spec-value">AES-256</div>
+            <div class="spec-label">GCM 全链路静态加密</div>
+            <p class="spec-desc">模型 API Key、Linux SSH 私钥/密码与管理员会话全程静态加密，首次初始化即锁定。</p>
+          </div>
+          <div class="spec-tile reveal">
+            <div class="spec-value tabular">0 后端</div>
+            <div class="spec-label">独立静态 Demo 沙箱</div>
+            <p class="spec-desc">与生产架构严格隔离但共享业务界面，纯浏览器 IndexedDB 与本地 API 引擎离线即验。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 3: Core Capabilities Bento Grid
+         ==================================================================== -->
+    <section class="section-block cv-section" id="capabilities">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Core Architecture</div>
+          <h2 class="section-title">全栈 AI 基础设施，收敛于同一控制台</h2>
+          <p class="section-lead">告别散落各处的脚本、密钥与孤岛工具。AIbase 将模型渠道、能力封装、应用编排、安全合规与算力运维整合为清晰可审计的企业级中枢。</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card span-7 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M17.5 10v4M6.5 10v7.5H14"/></svg>
+              </div>
+              <h3 class="card-title">四维应用编排工厂</h3>
+              <p class="card-text">原生覆盖简单应用、DAG 可视化工作流、管道流（Pipeline）与对话型 Agent。统一版本发布与实时调试，一套配置同步输出至企业门户与开放 API。</p>
+            </div>
+            <div class="card-visual-box">
+              <div class="pill-row">
+                <span class="tech-pill">简单应用</span>
+                <span class="tech-pill">DAG 工作流</span>
+                <span class="tech-pill">管道流 Pipeline</span>
+                <span class="tech-pill">对话型 Agent</span>
+                <span class="tech-pill">业务线门户发布</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card span-5 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h3 class="card-title">业务线授权与开放 API 网关</h3>
+              <p class="card-text">标准 <code class="mono">/v1/*</code> 接口统一对外服务，内置业务线隔离鉴权、配额限流、安全护栏实时拦截与多上游模型渠道转发。</p>
+            </div>
+            <div class="card-visual-box mono" style="font-size:0.78rem;color:var(--text-secondary);">
+              <div>鉴权 → 护栏拦截 → RAG 注入 → 上游转发</div>
+            </div>
+          </article>
+
+          <article class="bento-card span-5 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              </div>
+              <h3 class="card-title">多模态 AI 能力中心</h3>
+              <p class="card-text">模块化封装文本、生图、音频、视频、Prompt 预设与安全规则，屏蔽底层异构模型接口差异，配置即刻生效。</p>
+            </div>
+            <div class="card-visual-box">
+              <div class="pill-row">
+                <span class="tech-pill">文本生成</span>
+                <span class="tech-pill">图像创作</span>
+                <span class="tech-pill">语音音频</span>
+                <span class="tech-pill">视频生成</span>
+                <span class="tech-pill">安全规则</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card span-7 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/></svg>
+              </div>
+              <h3 class="card-title">云端 Linux GPU 算力与模型全生命周期</h3>
+              <p class="card-text">直连真实 Linux GPU 服务器，通过加密 SSH2 运维与 Agent 心跳感知算力状态；原生支持 vLLM / SGLang / Ollama 一键拉起部署、LLaMA-Factory 模型微调训练与自动化基准评测。</p>
+            </div>
+            <div class="card-visual-box">
+              <div class="pill-row mono">
+                <span class="tech-pill">SSH2 真实运维</span>
+                <span class="tech-pill">vLLM</span>
+                <span class="tech-pill">SGLang</span>
+                <span class="tech-pill">Ollama</span>
+                <span class="tech-pill">LLaMA-Factory</span>
+                <span class="tech-pill">模型评测</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card span-6 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+              </div>
+              <h3 class="card-title">知识库 RAG 与数据集闭环</h3>
+              <p class="card-text">企业私有文档解析、向量索引检索与结构化评测数据集一体化管理，无缝对接本地向量索引、pgvector、Qdrant 与 Milvus。</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-6 reveal">
+            <div>
+              <div class="card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+              </div>
+              <h3 class="card-title">多维数据报表与任务审计</h3>
+              <p class="card-text">精细统计各业务线 Token 消耗、调用延迟、任务执行状态与安全拦截命中率，高频审计日志支持独立拆库读写分离。</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 4: Dual Deployment Architecture
+         ==================================================================== -->
+    <section class="section-block cv-section" id="dual-mode">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Dual-Form Architecture</div>
+          <h2 class="section-title">双部署形态：严格隔离，功能同步</h2>
+          <p class="section-lead">共享同一套前端业务代码，按场景解耦为生产全栈与纯静态 Demo 两种交付形态。演示评审零门槛，生产上线零妥协。</p>
+        </div>
+
+        <div class="dual-grid">
+          <article class="mode-card featured reveal">
+            <span class="mode-tag">Production · 生产全栈形态</span>
+            <div>
+              <h3 class="card-title" style="font-size:1.4rem;">企业真实服务器 / Docker / K8s 部署</h3>
+              <p class="card-text">完整 Express 服务端与多引擎持久化，零模拟兜底、零演示假数据，唯一进入 CI/CD 与生产容器镜像构建。</p>
+            </div>
+            <ul class="mode-list">
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>服务端真实 <code class="mono">/v1/*</code> 鉴权、安全规则拦截、RAG 检索与上游模型转发</span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>真实 Linux SSH2 运维、Agent 心跳、vLLM/SGLang/Ollama 启动与 LLaMA-Factory 训练</span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>支持 SQLite / PostgreSQL / MySQL / MongoDB + 向量库 + Redis 自由组合</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="mode-card reveal">
+            <span class="mode-tag" style="background:rgba(99,102,241,0.14);color:#818cf8;">Static Sandbox · 独立静态 Demo</span>
+            <div>
+              <h3 class="card-title" style="font-size:1.4rem;">零后端依赖，纯静态即开即用</h3>
+              <p class="card-text">专为产品演示、方案评审与纯本地体验打造，托管于静态目录即可运行，严格排除在生产 Docker 镜像之外。</p>
+            </div>
+            <ul class="mode-list">
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>内置丰富示例数据，支持浏览器 IndexedDB 与本机目录持久化 (<code class="mono">aibase-demo-db.json</code>)</span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>内置浏览器本地开放 API 引擎，支持页面联调台与 <code class="mono">window.aibaseLocalApi</code></span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>无需配置任何环境变量，完整演练工作流编排与算力调度交互</span>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 5: Pluggable Multi-Engine Storage Matrix
+         ==================================================================== -->
+    <section class="section-block cv-section" id="storage-matrix">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Pluggable Persistence</div>
+          <h2 class="section-title">四大服务域解耦，随业务规模平滑演进</h2>
+          <p class="section-lead">单容器零配置即可基于内置 SQLite 开箱运行；进入高并发生产后，任意服务域均可一键切换至本地 Compose 伴随实例或企业已有云 RDS / 向量库。</p>
+        </div>
+
+        <div class="matrix-grid">
+          <div class="domain-card reveal">
+            <span class="domain-num mono">DOMAIN 01</span>
+            <h3 class="domain-name">主业务与配置库</h3>
+            <p class="card-text" style="font-size:0.86rem;">承载 19 张核心实体表，覆盖应用、渠道、业务线与编排配置。</p>
+            <div class="engine-list mono">
+              <span class="engine-badge default">SQLite 默认</span>
+              <span class="engine-badge">PostgreSQL</span>
+              <span class="engine-badge">MySQL 8</span>
+              <span class="engine-badge">MongoDB</span>
+            </div>
+          </div>
+
+          <div class="domain-card reveal">
+            <span class="domain-num mono">DOMAIN 02</span>
+            <h3 class="domain-name">审计与任务日志库</h3>
+            <p class="card-text" style="font-size:0.86rem;">承载 4 张高频日志表，支持默认跟随主库或独立拆库读写分离。</p>
+            <div class="engine-list mono">
+              <span class="engine-badge default">follow_biz 默认</span>
+              <span class="engine-badge">独立 PG</span>
+              <span class="engine-badge">独立 MySQL</span>
+              <span class="engine-badge">MongoDB</span>
+            </div>
+          </div>
+
+          <div class="domain-card reveal">
+            <span class="domain-num mono">DOMAIN 03</span>
+            <h3 class="domain-name">知识库 RAG 向量库</h3>
+            <p class="card-text" style="font-size:0.86rem;">支撑高精度语义召回，无缝兼容本地索引与主流云端向量服务。</p>
+            <div class="engine-list mono">
+              <span class="engine-badge default">local 默认</span>
+              <span class="engine-badge">pgvector</span>
+              <span class="engine-badge">Qdrant</span>
+              <span class="engine-badge">Milvus</span>
+            </div>
+          </div>
+
+          <div class="domain-card reveal">
+            <span class="domain-num mono">DOMAIN 04</span>
+            <h3 class="domain-name">会话与限流缓存</h3>
+            <p class="card-text" style="font-size:0.86rem;">管理管理员加密会话与 API 网关限流窗口，支持多副本横向扩容。</p>
+            <div class="engine-list mono">
+              <span class="engine-badge default">本地加密默认</span>
+              <span class="engine-badge">Redis</span>
+              <span class="engine-badge">云托管 Redis</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 6: CasaOS-Style One-Command Rapid Deployment
+         ==================================================================== -->
+    <section class="section-block cv-section" id="deploy">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Instant Deployment</div>
+          <h2 class="section-title">一条命令，分钟级拉起生产级 AI 底座</h2>
+          <p class="section-lead">支持 Docker Compose 多组合 Profile 一键编排与 1Panel v1 / v2 应用商店包。启动后访问 3000 端口，完成一次性超级管理员初始化即自动锁定。</p>
+        </div>
+
+        <div class="deploy-shell reveal">
+          <div class="deploy-tabs" role="tablist" aria-label="部署方案选择">
+            <button class="deploy-tab" role="tab" aria-selected="true" data-deploy="lite">方案 A · 极简 SQLite（默认）</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-deploy="pgvector">方案 B · PG + pgvector + Redis</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-deploy="mysql">方案 C · MySQL 8 + Qdrant</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-deploy="mongo">方案 D · MongoDB + Milvus</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-deploy="onepanel">1Panel 应用商店</button>
+          </div>
+
+          <div class="deploy-body">
+            <div class="deploy-meta-row">
+              <span class="deploy-note" id="deployNote">单容器零配置开箱即用：内置 Node 22 原生 SQLite + 本地向量索引 + 本地加密会话</span>
+              <button class="copy-btn" id="copyDeployBtn" type="button" aria-live="polite">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span id="copyDeployLabel">复制命令</span>
+              </button>
+            </div>
+            <pre class="deploy-pre"><code id="deployCode">cp deploy/.env.production.example .env.production
+# 生成 32 字节主加密密钥并填入 AIBASE_MASTER_KEY
+openssl rand -hex 32
+docker compose --env-file .env.production up -d</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 7: Closing CTA Band
+         ==================================================================== -->
+    <section class="cta-band cv-section">
+      <div class="container">
+        <div class="cta-panel reveal">
+          <h2>准备好构建你的企业级 AI 统筹底座了吗？</h2>
+          <p>几分钟即可完成本地或云端部署，也可先在纯静态沙箱中体验完整工作流编排与开放 API 联调。</p>
+          <div class="hero-cta-row" style="margin-bottom:0;">
+            <a class="btn btn-primary btn-lg" data-link="start" href="https://docs.example.com/aibase/getting-started" target="_blank" rel="noopener noreferrer">
+              <span>开始使用</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
+            <a class="btn btn-demo btn-lg" data-link="demo" href="https://demo.example.com/aibase" target="_blank" rel="noopener noreferrer">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>体验 Demo</span>
+            </a>
+            <a class="btn btn-ghost btn-lg" data-link="github" href="https://github.com/katfionn/AIBase/" target="_blank" rel="noopener noreferrer">
+              <span>查看 GitHub 仓库</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>© <span id="yearNow">2026</span> AIbase · 企业级 AI 能力统筹平台</div>
+      <div class="footer-links">
+        <a data-link="github" href="https://github.com/katfionn/AIBase/" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a data-link="demo" href="https://demo.example.com/aibase" target="_blank" rel="noopener noreferrer">在线 Demo</a>
+        <a data-link="start" href="https://docs.example.com/aibase/getting-started" target="_blank" rel="noopener noreferrer">快速开始</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      /* 1. Apply Configurable URLs from config.js (with safe fallback) */
+      const cfg = Object.assign(
+        {
+          githubUrl: "https://github.com/katfionn/AIBase/",
+          demoUrl: "https://demo.example.com/aibase",
+          getStartedUrl: "https://docs.example.com/aibase/getting-started",
+        },
+        window.AIBASE_SITE_CONFIG || {}
+      );
+
+      document.querySelectorAll('[data-link="github"]').forEach((el) => (el.href = cfg.githubUrl));
+      document.querySelectorAll('[data-link="demo"]').forEach((el) => (el.href = cfg.demoUrl));
+      document.querySelectorAll('[data-link="start"]').forEach((el) => (el.href = cfg.getStartedUrl));
+
+      const yearEl = document.getElementById("yearNow");
+      if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+
+      /* 2. Dark / Light Theme Toggle */
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeToggle");
+      const iconSun = document.getElementById("themeIconSun");
+      const iconMoon = document.getElementById("themeIconMoon");
+
+      function applyTheme(mode) {
+        root.setAttribute("data-theme", mode);
+        if (iconSun && iconMoon) {
+          iconSun.style.display = mode === "dark" ? "block" : "none";
+          iconMoon.style.display = mode === "light" ? "block" : "none";
+        }
+        try { localStorage.setItem("aibase-site-theme", mode); } catch (_) {}
+      }
+
+      let savedTheme = "dark";
+      try { savedTheme = localStorage.getItem("aibase-site-theme") || "dark"; } catch (_) {}
+      applyTheme(savedTheme);
+
+      themeBtn?.addEventListener("click", () => {
+        applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+
+      /* 3. Mobile Drawer Toggle */
+      const menuBtn = document.getElementById("mobileMenuBtn");
+      const drawer = document.getElementById("mobileDrawer");
+      menuBtn?.addEventListener("click", () => {
+        const open = drawer.classList.toggle("open");
+        menuBtn.setAttribute("aria-expanded", String(open));
+      });
+      drawer?.querySelectorAll("a").forEach((link) => {
+        link.addEventListener("click", () => {
+          drawer.classList.remove("open");
+          menuBtn?.setAttribute("aria-expanded", "false");
+        });
+      });
+
+      /* 4. Interactive Hero Console Switcher */
+      const stageTabs = document.querySelectorAll(".app-tab");
+      const sidebarTriggers = document.querySelectorAll("[data-stage-trigger]");
+      const stagePanels = document.querySelectorAll(".stage-panel");
+
+      function switchStage(name) {
+        stageTabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.stage === name)));
+        sidebarTriggers.forEach((s) => s.classList.toggle("active", s.dataset.stageTrigger === name));
+        stagePanels.forEach((p) => p.classList.toggle("active", p.id === "stage-" + name));
+      }
+
+      stageTabs.forEach((t) => t.addEventListener("click", () => switchStage(t.dataset.stage)));
+      sidebarTriggers.forEach((s) => s.addEventListener("click", () => switchStage(s.dataset.stageTrigger)));
+
+      /* 5. Deployment Profile Tabs & One-Click Copy */
+      const deployProfiles = {
+        lite: {
+          note: "单容器零配置开箱即用：内置 Node 22 原生 SQLite + 本地向量索引 + 本地加密会话",
+          code: `cp deploy/.env.production.example .env.production\n# 生成 32 字节主加密密钥并填入 AIBASE_MASTER_KEY\nopenssl rand -hex 32\ndocker compose --env-file .env.production up -d`,
+        },
+        pgvector: {
+          note: "推荐中小型生产方案：本地 PostgreSQL（含 pgvector 业务 + 向量二合一）+ Redis 缓存",
+          code: `cp deploy/.env.production.example .env.production\ndocker compose --env-file .env.production --profile pgvector --profile redis up -d`,
+        },
+        mysql: {
+          note: "MySQL 生态方案：本地 MySQL 8 + Qdrant 向量检索引擎 + Redis 会话与限流缓存",
+          code: `cp deploy/.env.production.example .env.production\ndocker compose --env-file .env.production --profile mysql --profile qdrant --profile redis up -d`,
+        },
+        mongo: {
+          note: "文档库生态方案：本地 MongoDB 7 + Milvus 向量库，支持外部云库随时无缝切换",
+          code: `cp deploy/.env.production.example .env.production\ndocker compose --env-file .env.production --profile mongo --profile milvus up -d`,
+        },
+        onepanel: {
+          note: "支持 1Panel v1 & v2 本地应用商店规范，仓库 1panel_app/ 目录内置完整安装与升级包",
+          code: `# 将仓库内 1panel_app/v2（或 v1）拷贝至 1Panel 本地应用目录后在面板一键安装\ngit clone https://github.com/katfionn/AIBase.git\nls AIBase/1panel_app/`,
+        },
+      };
+
+      const deployTabs = document.querySelectorAll(".deploy-tab");
+      const deployNote = document.getElementById("deployNote");
+      const deployCode = document.getElementById("deployCode");
+      const copyBtn = document.getElementById("copyDeployBtn");
+      const copyLabel = document.getElementById("copyDeployLabel");
+
+      deployTabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const key = tab.dataset.deploy;
+          const profile = deployProfiles[key];
+          if (!profile) return;
+          deployTabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+          deployNote.textContent = profile.note;
+          deployCode.textContent = profile.code;
+          copyLabel.textContent = "复制命令";
+        });
+      });
+
+      copyBtn?.addEventListener("click", async () => {
+        const text = deployCode.textContent || "";
+        try {
+          await navigator.clipboard.writeText(text);
+          copyLabel.textContent = "已复制";
+          setTimeout(() => (copyLabel.textContent = "复制命令"), 1800);
+        } catch (_) {
+          copyLabel.textContent = "请手动复制";
+        }
+      });
+
+      /* 6. Pointer Spotlight Tracking on Bento Cards (GPU-friendly rAF throttled) */
+      const bentoCards = document.querySelectorAll(".bento-card");
+      bentoCards.forEach((card) => {
+        let rafId = 0;
+        card.addEventListener("pointermove", (e) => {
+          if (rafId) return;
+          rafId = requestAnimationFrame(() => {
+            const rect = card.getBoundingClientRect();
+            card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+            card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+            rafId = 0;
+          });
+        }, { passive: true });
+      });
+
+      /* 7. Scroll Reveal via IntersectionObserver (Zero Layout Thrash) */
+      const revealEls = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-visible");
+                io.unobserve(entry.target);
+              }
+            });
+          },
+          { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
+        );
+        revealEls.forEach((el) => io.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add("is-visible"));
+      }
+    })();
+  </script>
+</body>
 </html>
