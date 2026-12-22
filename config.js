@@ -9,8 +9,8 @@ window.AIBASE_SITE_CONFIG = {
   githubUrl: "https://github.com/katfionn/AIBase/",
 
   // 2. 「体验 Demo」按钮跳转地址（请替换为你自己的在线 Demo 地址）
-  demoUrl: "https://demo.example.com/aibase",
+  demoUrl: "https://ppf.81.gold",
 
   // 3. 「开始使用」按钮跳转地址（请替换为你自己的文档或部署引导地址）
-  getStartedUrl: "https://docs.example.com/aibase/getting-started",
+  getStartedUrl: "https://claw.81.gold",
 };
