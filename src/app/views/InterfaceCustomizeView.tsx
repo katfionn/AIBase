@@ -46,7 +46,7 @@ export function InterfaceCustomizeView({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-[#cbd5e1] cursor-pointer transition-colors"
+            className="og-btn-ghost w-9 h-9 p-0 rounded-[10px]"
             aria-label="返回工作台"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -62,7 +62,7 @@ export function InterfaceCustomizeView({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={handleReset}
-            className="px-3.5 py-2 text-xs text-[#cbd5e1] border border-white/15 rounded-lg hover:bg-white/[0.06] inline-flex items-center gap-1.5 cursor-pointer"
+            className="og-btn-ghost h-9 px-3.5 text-xs"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             恢复默认
@@ -70,7 +70,7 @@ export function InterfaceCustomizeView({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={handleSaveAndReload}
-            className="px-4 py-2 text-xs font-medium bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            className="og-btn-primary h-9 px-4 text-xs"
           >
             <Save className="w-3.5 h-3.5" />
             保存设置
@@ -209,10 +209,10 @@ export function InterfaceCustomizeView({ onClose }: { onClose: () => void }) {
               模型默认推理参数变更将实时同步至下游固定引用配置，历史调用快照保持不可变。
             </p>
             <div className="flex items-center gap-2 pt-1">
-              <span className="px-3 py-1 rounded-md bg-[#2563eb] text-white text-[0.82em] font-medium">
+              <span className="px-3 py-1 rounded-[9px] bg-[#4d8eff] text-[#001c46] text-[0.82em] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
                 主要操作按钮
               </span>
-              <span className="px-3 py-1 rounded-md border border-white/15 text-[#cbd5e1] text-[0.82em] font-mono">
+              <span className="px-3 py-1 rounded-[9px] border border-white/15 bg-white/[0.04] text-[#cbd5e1] text-[0.82em] font-mono">
                 gpt-4o · temperature=0.7
               </span>
             </div>

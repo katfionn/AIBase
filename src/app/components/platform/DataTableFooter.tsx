@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { OgSelect } from '../obsidian/OgSelect';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100] as const;
 
@@ -43,21 +44,20 @@ export function DataTableFooter({
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-1.5">
           <span className="text-[#767d8e]">每页</span>
-          <select
-            aria-label="每页条数"
-            value={pageSize}
-            onChange={(e) => {
-              onPageSizeChange(Number(e.target.value));
+          <OgSelect
+            size="xs"
+            ariaLabel="每页条数"
+            value={String(pageSize)}
+            onChange={(val) => {
+              onPageSizeChange(Number(val));
               onPageChange(1);
             }}
-            className="h-7 px-2 border border-white/15 rounded-md text-xs tabular-nums focus:outline-none"
-          >
-            {PAGE_SIZE_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt} 条/页
-              </option>
-            ))}
-          </select>
+            options={PAGE_SIZE_OPTIONS.map((opt) => ({
+              value: String(opt),
+              label: `${opt} 条/页`,
+            }))}
+            className="w-[92px] tabular-nums"
+          />
         </div>
 
         <div className="flex items-center gap-1">

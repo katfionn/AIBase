@@ -52,6 +52,7 @@ import {
 import { ProviderIcon } from '../components/models/ProviderIcon';
 import { ModelHyperparamEditor } from '../components/models/ModelHyperparamEditor';
 import { ModelMetadataSyncModal } from '../components/models/ModelMetadataSyncModal';
+import { OgSelect } from '../components/obsidian/OgSelect';
 
 const MODEL_TYPES: ModelType[] = ['语言模型', '生图模型', '语音模型', '视频模型', '向量模型'];
 const PROVIDERS = [
@@ -770,48 +771,49 @@ export function ModelManagementView() {
       {(activeTab === 'available' || activeTab === 'config') && (
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="筛选提供商"
               value={providerFilter}
-              onChange={(e) => {
-                setProviderFilter(e.target.value);
+              onChange={(val) => {
+                setProviderFilter(val);
                 setPage(1);
               }}
-              className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-            >
-              <option value="">全部提供商</option>
-              {PROVIDERS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: '', label: '全部提供商' },
+                ...PROVIDERS.map((p) => ({ value: p, label: p })),
+              ]}
+              className="w-36"
+            />
+            <OgSelect
+              size="sm"
+              ariaLabel="筛选模型类型"
               value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
+              onChange={(val) => {
+                setTypeFilter(val);
                 setPage(1);
               }}
-              className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-            >
-              <option value="">全部模型类型</option>
-              {MODEL_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: '', label: '全部模型类型' },
+                ...MODEL_TYPES.map((t) => ({ value: t, label: t })),
+              ]}
+              className="w-36"
+            />
+            <OgSelect
+              size="sm"
+              ariaLabel="筛选开源或闭源模型"
               value={openSourceFilter}
-              onChange={(e) => {
-                setOpenSourceFilter(e.target.value as '' | 'open' | 'closed');
+              onChange={(val) => {
+                setOpenSourceFilter(val as '' | 'open' | 'closed');
                 setPage(1);
               }}
-              className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-            >
-              <option value="">开源/闭源全部</option>
-              <option value="open">仅开源模型</option>
-              <option value="closed">仅闭源模型</option>
-            </select>
+              options={[
+                { value: '', label: '开源/闭源全部' },
+                { value: 'open', label: '仅开源模型' },
+                { value: 'closed', label: '仅闭源模型' },
+              ]}
+              className="w-36"
+            />
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input

@@ -47,6 +47,7 @@ import {
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { AppIconPicker } from '../components/platform/AppIconPicker';
+import { OgSelect } from '../components/obsidian/OgSelect';
 import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
 import { executeAppDryRun, ProductionInvokeError } from '../services/dataAdapter';
 import { formatDateTime } from '../utils/formatDate';
@@ -417,13 +418,13 @@ export function AppManagementView() {
   return (
     <div className="space-y-4">
       {/* 顶部栏 */}
-      <div className="bg-white border border-[#E5E7EB] rounded-lg px-5 pt-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-2xl px-5 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
           <h1 className="text-base font-semibold text-[#111827]">应用列表</h1>
           <button
             type="button"
             onClick={() => openCreateModal(activeTab)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md cursor-pointer transition-colors"
+            className="og-btn-primary h-9 px-4 text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             新建{activeTabLabel}
@@ -464,11 +465,11 @@ export function AppManagementView() {
 
       {/* 1. 简单应用 */}
       {activeTab === 'simple' && (
-        <>
-          <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+        <div key="tab-simple" className="space-y-4 og-tab-enter">
+          <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <div>
-                <label className="block text-xs text-[#6B7280] mb-1">应用名称</label>
+                <label className="block text-xs text-[#6B7280] mb-1.5">应用名称</label>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -478,12 +479,12 @@ export function AppManagementView() {
                       setPage(1);
                     }}
                     placeholder="搜索名称"
-                    className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+                    className="w-full h-8 pl-8 pr-2.5 text-xs border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-[#6B7280] mb-1">应用描述</label>
+                <label className="block text-xs text-[#6B7280] mb-1.5">应用描述</label>
                 <input
                   value={descQ}
                   onChange={(e) => {
@@ -491,43 +492,49 @@ export function AppManagementView() {
                     setPage(1);
                   }}
                   placeholder="搜索描述"
-                  className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+                  className="w-full h-8 px-2.5 text-xs border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#6B7280] mb-1">AI 能力类型</label>
-                <select
+                <label className="block text-xs text-[#6B7280] mb-1.5">AI 能力类型</label>
+                <OgSelect
+                  size="sm"
+                  ariaLabel="AI 能力类型"
                   value={capCatQ}
-                  onChange={(e) => {
-                    setCapCatQ(e.target.value as '' | CapabilityCategory);
+                  onChange={(val) => {
+                    setCapCatQ(val as '' | CapabilityCategory);
                     setPage(1);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded bg-white"
-                >
-                  <option value="">全部</option>
-                  <option value="text">文本</option>
-                  <option value="img">生图</option>
-                  <option value="audio">音频</option>
-                  <option value="video">视频</option>
-                </select>
+                  options={[
+                    { value: '', label: '全部类型' },
+                    { value: 'text', label: '文本' },
+                    { value: 'img', label: '生图' },
+                    { value: 'audio', label: '音频' },
+                    { value: 'video', label: '视频' },
+                  ]}
+                  className="w-full"
+                />
               </div>
               <div>
-                <label className="block text-xs text-[#6B7280] mb-1">状态</label>
-                <select
+                <label className="block text-xs text-[#6B7280] mb-1.5">状态</label>
+                <OgSelect
+                  size="sm"
+                  ariaLabel="应用发布状态"
                   value={statusQ}
-                  onChange={(e) => {
-                    setStatusQ(e.target.value as '' | PublishStatus);
+                  onChange={(val) => {
+                    setStatusQ(val as '' | PublishStatus);
                     setPage(1);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded bg-white"
-                >
-                  <option value="">全部</option>
-                  <option value="published">已上架</option>
-                  <option value="unpublished">未上架</option>
-                </select>
+                  options={[
+                    { value: '', label: '全部状态' },
+                    { value: 'published', label: '已上架' },
+                    { value: 'unpublished', label: '未上架' },
+                  ]}
+                  className="w-full"
+                />
               </div>
               <div>
-                <label className="block text-xs text-[#6B7280] mb-1">创建人</label>
+                <label className="block text-xs text-[#6B7280] mb-1.5">创建人</label>
                 <input
                   value={creatorQ}
                   onChange={(e) => {
@@ -535,7 +542,7 @@ export function AppManagementView() {
                     setPage(1);
                   }}
                   placeholder="创建人姓名"
-                  className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+                  className="w-full h-8 px-2.5 text-xs border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex items-end">
@@ -549,7 +556,7 @@ export function AppManagementView() {
                     setCreatorQ('');
                     setPage(1);
                   }}
-                  className="px-3 py-1.5 text-xs border border-[#D1D5DB] rounded text-[#4B5563] hover:bg-[#F9FAFB] inline-flex items-center gap-1 cursor-pointer"
+                  className="og-btn-ghost h-8 px-3.5 text-xs"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   重置
@@ -558,21 +565,21 @@ export function AppManagementView() {
             </div>
           </div>
 
-          <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
+          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB] text-xs font-medium text-[#4B5563]">
-                    <th className="py-3 px-4">应用 ID</th>
-                    <th className="py-3 px-4">图标与名称</th>
-                    <th className="py-3 px-4">应用描述</th>
-                    <th className="py-3 px-4">AI 能力</th>
-                    <th className="py-3 px-4">输入字段</th>
-                    <th className="py-3 px-4">状态</th>
-                    <th className="py-3 px-4">调用次数</th>
-                    <th className="py-3 px-4">创建人</th>
-                    <th className="py-3 px-4">更新时间</th>
-                    <th className="py-3 px-4 text-left">操作</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">应用 ID</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">图标与名称</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">应用描述</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">AI 能力</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">输入字段</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">状态</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">调用次数</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">创建人</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">更新时间</th>
+                    <th className="py-3 px-2.5 text-left whitespace-nowrap">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3F4F6] text-xs">
@@ -588,19 +595,19 @@ export function AppManagementView() {
                       const cat = app.capability.split('/')[0] || 'text';
                       return (
                         <tr key={app.id} className="hover:bg-[#F9FAFB]">
-                          <td className="py-3 px-4 font-mono text-[11px] text-[#6B7280] whitespace-nowrap">{app.id}</td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
+                          <td className="py-3 px-2.5 font-mono text-[11px] text-[#6B7280] whitespace-nowrap">{app.id}</td>
+                          <td className="py-3 px-2.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
                               <AppThumb iconUrl={app.iconUrl} name={app.name} fallbackKey={cat} />
                               <span className="font-medium text-[#111827]">{app.name}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-[#4B5563] max-w-[220px] truncate" title={app.desc}>
+                          <td className="py-3 px-2.5 text-[#4B5563] max-w-[130px] truncate" title={app.desc}>
                             {app.desc}
                           </td>
-                          <td className="py-3 px-4 font-mono whitespace-nowrap">
+                          <td className="py-3 px-2.5 font-mono whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded text-[11px] ${
+                              className={`px-1.5 py-0.5 rounded text-[11px] ${
                                 app.capability === '尚未配置'
                                   ? 'bg-[#FFFBEB] text-[#B45309]'
                                   : 'bg-[#F3F4F6] text-[#111827]'
@@ -609,10 +616,10 @@ export function AppManagementView() {
                               {app.capability}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-[#4B5563] tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-2.5 text-[#4B5563] tabular-nums whitespace-nowrap">
                             {fieldCount > 0 ? `${fieldCount} 个字段` : '默认输入'}
                           </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
+                          <td className="py-3 px-2.5 whitespace-nowrap">
                             <span
                               className={`px-2 py-0.5 rounded ${
                                 app.status === 'published'
@@ -623,11 +630,11 @@ export function AppManagementView() {
                               {app.status === 'published' ? '已上架' : '未上架'}
                             </span>
                           </td>
-                          <td className="py-3 px-4 tabular-nums text-[#111827]">{app.calls.toLocaleString()}</td>
-                          <td className="py-3 px-4 text-[#4B5563] whitespace-nowrap">{app.creator}</td>
-                          <td className="py-3 px-4 tabular-nums text-[#6B7280] whitespace-nowrap">{app.updateTime}</td>
-                          <td className="py-3 px-4 text-left whitespace-nowrap">
-                            <div className="flex items-center gap-3">
+                          <td className="py-3 px-2.5 tabular-nums text-[#111827] whitespace-nowrap">{app.calls.toLocaleString()}</td>
+                          <td className="py-3 px-2.5 text-[#4B5563] whitespace-nowrap">{app.creator}</td>
+                          <td className="py-3 px-2.5 font-mono text-[11px] tabular-nums text-[#6B7280] whitespace-nowrap">{app.updateTime}</td>
+                          <td className="py-3 px-2.5 text-left whitespace-nowrap">
+                            <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => setEditingSimple({ app, readOnly: true })}
@@ -672,31 +679,34 @@ export function AppManagementView() {
               }}
             />
           </div>
-        </>
+        </div>
       )}
 
       {/* 2. 工作流 / 3. 管道流 / 4. 对话应用 */}
       {activeTab !== 'simple' && (
         <>
-          <div className="bg-white border border-[#E5E7EB] rounded-lg p-4 flex flex-wrap items-center gap-3">
+          <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 flex flex-wrap items-center gap-3 og-tab-enter">
             <div className="relative w-72">
               <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 value={otherQ}
                 onChange={(e) => setOtherQ(e.target.value)}
                 placeholder="搜索应用名称或描述"
-                className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+                className="w-full h-8 pl-8 pr-2.5 text-xs border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
               />
             </div>
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="应用发布状态"
               value={otherStatusQ}
-              onChange={(e) => setOtherStatusQ(e.target.value as '' | PublishStatus)}
-              className="px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded bg-white"
-            >
-              <option value="">全部状态</option>
-              <option value="published">已上架</option>
-              <option value="unpublished">未上架</option>
-            </select>
+              onChange={(val) => setOtherStatusQ(val as '' | PublishStatus)}
+              options={[
+                { value: '', label: '全部状态' },
+                { value: 'published', label: '已上架' },
+                { value: 'unpublished', label: '未上架' },
+              ]}
+              className="w-32"
+            />
             {(otherQ || otherStatusQ) && (
               <button
                 type="button"
@@ -704,7 +714,7 @@ export function AppManagementView() {
                   setOtherQ('');
                   setOtherStatusQ('');
                 }}
-                className="px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded text-[#4B5563] hover:bg-[#F9FAFB] cursor-pointer"
+                className="og-btn-ghost h-8 px-3 text-xs"
               >
                 重置
               </button>

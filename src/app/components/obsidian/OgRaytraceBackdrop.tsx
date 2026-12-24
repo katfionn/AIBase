@@ -25,7 +25,7 @@ export function OgRaytraceBackdrop({ perfMode }: OgRaytraceBackdropProps) {
       currentX += (targetX - currentX) * 0.08;
       currentY += (targetY - currentY) * 0.08;
       if (glowRef.current) {
-        glowRef.current.style.transform = `translate3d(${currentX - 170}px, ${currentY - 170}px, 0)`;
+        glowRef.current.style.transform = `translate3d(${currentX - 220}px, ${currentY - 220}px, 0)`;
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -45,7 +45,9 @@ export function OgRaytraceBackdrop({ perfMode }: OgRaytraceBackdropProps) {
         <>
           <div className="rt-beam rt-beam-1" />
           <div className="rt-beam rt-beam-2" />
+          <div className="rt-beam rt-beam-3" />
           <div ref={glowRef} className="rt-cursor-glow" />
+          <div className="rt-noise" />
         </>
       )}
     </div>

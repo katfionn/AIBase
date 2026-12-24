@@ -4,30 +4,45 @@
   --og-surface: #0b0e15;
   --og-surface-low: #10131a;
   --og-surface-container: #141925;
-  --og-surface-high: #1b2232;
-  --og-bg-card: rgba(13, 20, 36, 0.56);
-  --og-bg-subcard: rgba(16, 23, 40, 0.68);
-  --og-bg-popover: rgba(11, 16, 30, 0.92);
-  --og-bg-input: rgba(9, 14, 26, 0.78);
-  --og-border-glass: rgba(148, 163, 184, 0.16);
+  --og-surface-high: #1d2027;
+  --og-bg-card: rgba(13, 20, 36, 0.42);
+  --og-bg-subcard: rgba(16, 22, 38, 0.54);
+  --og-bg-popover: rgba(11, 16, 30, 0.90);
+  --og-bg-input: rgba(9, 14, 26, 0.74);
+  --og-border-glass: rgba(177, 198, 249, 0.15);
   --og-border-strong: rgba(177, 198, 249, 0.28);
-  --og-border-specular: rgba(255, 255, 255, 0.14);
+  --og-border-specular: rgba(255, 255, 255, 0.20);
   --og-text-primary: #e6e9f2;
   --og-text-secondary: #a6abba;
   --og-text-muted: #767d8e;
   --og-primary: #4d8eff;
-  --og-blur-card: 16px;
-  --og-blur-popover: 22px;
-  --og-shadow-card: inset 0 1px 0 var(--og-border-specular), 0 14px 36px rgba(0, 0, 0, 0.34);
+  --og-primary-hover: #649dff;
+  --og-primary-ink: #001c46;
+  --og-blur-card: 18px;
+  --og-blur-popover: 26px;
+  --og-shadow-card: inset 0 1px 0 var(--og-border-specular), 0 18px 46px rgba(0, 0, 0, 0.36);
+  --og-shadow-popover: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 26px 68px rgba(0, 0, 0, 0.60);
   --og-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --og-ease-spring-snappy: cubic-bezier(0.32, 0.72, 0, 1);
+  --og-ease-spring-pop: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
 .og-card {
   background: var(--og-bg-card);
   border: 1px solid var(--og-border-glass);
-  border-radius: 14px;
-  backdrop-filter: blur(var(--og-blur-card)) saturate(135%);
+  border-radius: 18px;
+  backdrop-filter: blur(var(--og-blur-card)) saturate(155%);
   box-shadow: var(--og-shadow-card);
+}
+
+.og-btn-primary {
+  background: var(--og-primary);
+  color: var(--og-primary-ink);
+  font-weight: 600;
+  border-radius: 11px;
+  border: 1px solid rgba(177, 198, 249, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 8px 24px rgba(77, 142, 255, 0.30);
+  transition: background-color 150ms ease, transform 180ms var(--og-ease-spring-pop), box-shadow 180ms var(--og-ease-spring);
 }
 
 .modal-close-icon-btn {
@@ -37,16 +52,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(148, 163, 184, 0.08);
-  border: 1px solid var(--og-border-glass);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(177, 198, 249, 0.18);
   color: var(--og-text-secondary);
   cursor: pointer;
 }
 
 .og-pagination-btn.is-active {
-  background: #2563eb;
-  border-color: #60a5fa;
-  color: #ffffff;
+  background: var(--og-primary);
+  border-color: rgba(177, 198, 249, 0.45);
+  color: var(--og-primary-ink);
+  font-weight: 700;
 }
 
 body.eco-mode .og-card {

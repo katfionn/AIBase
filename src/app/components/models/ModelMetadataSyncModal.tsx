@@ -5,7 +5,6 @@ import {
   CloudDownload,
   RefreshCw,
   Search,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ModelConfig, ModelProviderChannel, PlatformDatabase } from '../../types/platform';
@@ -22,6 +21,7 @@ import {
 } from '../../utils/modelGovernance';
 import { ProviderIcon } from './ProviderIcon';
 import { formatDateTime } from '../../utils/formatDate';
+import { OgCloseButton } from '../obsidian/OgCloseButton';
 
 interface Props {
   db?: PlatformDatabase;
@@ -212,13 +212,7 @@ export function ModelMetadataSyncModal({
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               重新探测
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 cursor-pointer"
-            >
-              <X size={16} />
-            </button>
+            <OgCloseButton onClick={onClose} ariaLabel="关闭同步弹窗" />
           </div>
         </div>
 

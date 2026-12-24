@@ -153,7 +153,7 @@ export function UserProfileView({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="p-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-[#cbd5e1] cursor-pointer transition-colors"
+          className="og-btn-ghost w-9 h-9 p-0 rounded-[10px]"
           aria-label="返回工作台"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -274,7 +274,7 @@ export function UserProfileView({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               disabled={savingProfile}
-              className="px-4 py-2 text-xs font-medium bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="og-btn-primary h-9 px-4 text-xs"
             >
               <Save className="w-3.5 h-3.5" />
               {savingProfile ? '正在保存...' : '保存个人资料'}
@@ -326,7 +326,7 @@ export function UserProfileView({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               disabled={savingPwd}
-              className="px-4 py-2 text-xs font-medium bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="og-btn-primary h-9 px-4 text-xs"
             >
               <KeyRound className="w-3.5 h-3.5" />
               {savingPwd ? '正在更新...' : '更新密码'}

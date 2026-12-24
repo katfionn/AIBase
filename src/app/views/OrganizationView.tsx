@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Building2,
   Search,
@@ -17,6 +18,7 @@ import type { UserAccount } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { OgCloseButton } from '../components/obsidian/OgCloseButton';
+import { OgSelect } from '../components/obsidian/OgSelect';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -46,6 +48,15 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
   });
   const [inviteError, setInviteError] = useState('');
   const [deleteUserId, setDeleteUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!inviteOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInviteOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inviteOpen]);
 
   const departments = useMemo(() => {
     const counts = new Map<string, number>();
@@ -117,14 +128,14 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-[#cbd5e1] cursor-pointer transition-colors"
+            className="og-btn-ghost w-9 h-9 p-0 rounded-[10px]"
             aria-label="返回工作台"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
             <h1 className="text-base font-semibold text-[#e6e9f2] flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#38bdf8]" />
+              <Building2 className="w-4 h-4 text-[#4d8eff]" />
               组织架构与成员权限
             </h1>
             <p className="text-xs text-[#a6abba] mt-0.5">
@@ -138,7 +149,7 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
             setInviteError('');
             setInviteOpen(true);
           }}
-          className="px-4 py-2 text-xs font-medium bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="og-btn-primary h-9 px-4 text-xs"
         >
           <UserPlus className="w-3.5 h-3.5" />
           邀请新成员
@@ -209,22 +220,25 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
                     setPage(1);
                   }}
                   placeholder="搜索姓名、邮箱或部门..."
-                  className="h-8 pl-8 pr-3 w-56 text-xs rounded-lg border border-white/15 focus:outline-none"
+                  className="h-8 pl-8 pr-3 w-56 text-xs rounded-[10px] border"
                 />
               </div>
-              <select
+              <OgSelect
+                size="sm"
+                ariaLabel="按权限角色筛选"
                 value={roleFilter}
-                onChange={(e) => {
-                  setRoleFilter(e.target.value as '' | UserAccount['role']);
+                onChange={(val) => {
+                  setRoleFilter(val as '' | UserAccount['role']);
                   setPage(1);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg border border-white/15 focus:outline-none"
-              >
-                <option value="">全部角色</option>
-                <option value="admin">超级管理员</option>
-                <option value="operator">平台运营</option>
-                <option value="viewer">只读审计</option>
-              </select>
+                options={[
+                  { value: '', label: '全部角色' },
+                  { value: 'admin', label: '超级管理员' },
+                  { value: 'operator', label: '平台运营' },
+                  { value: 'viewer', label: '只读审计' },
+                ]}
+                className="w-32"
+              />
             </div>
             <span className="text-xs text-[#a6abba] tabular-nums">
               当前视图：{selectedDept === 'ALL' ? '全部部门' : selectedDept}（{filteredUsers.length} 人）
@@ -350,48 +364,62 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
         </section>
       </div>
 
-      {/* 邀请成员弹窗 */}
-      {inviteOpen && (
-        <div className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleInviteSubmit}
-            className="og-popover w-full max-w-md overflow-hidden animate-in zoom-in-95"
+      {/* 邀请成员弹窗（Portal 至顶层，避免任何容器裁剪与层级冲突） */}
+      {inviteOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="og-admin-root fixed inset-0 z-[90] flex items-center justify-center p-4 og-backdrop-enter"
+            data-og-immersive="true"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="og-invite-modal-title"
           >
-            <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#e6e9f2]">邀请组织成员</h3>
-              <OgCloseButton onClick={() => setInviteOpen(false)} />
-            </div>
-            <div className="p-5 space-y-3.5 text-xs">
+            <div
+              className="absolute inset-0 bg-[#04060d]/72 backdrop-blur-sm"
+              onClick={() => setInviteOpen(false)}
+            />
+            <form
+              onSubmit={handleInviteSubmit}
+              className="relative z-10 og-popover og-modal-enter w-full max-w-md overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between">
+                <h3 id="og-invite-modal-title" className="text-[15px] font-semibold text-[#e6e9f2]">
+                  邀请组织成员
+                </h3>
+                <OgCloseButton onClick={() => setInviteOpen(false)} />
+              </div>
+            <div className="p-6 space-y-4 text-xs">
               <div>
-                <label className="block text-[#cbd5e1] mb-1">企业邮箱 *</label>
+                <label className="block text-[#cbd5e1] font-medium mb-1.5">企业邮箱 *</label>
                 <input
                   type="email"
                   value={inviteForm.email}
                   onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))}
                   placeholder="member@company.com"
-                  className="w-full h-9 px-3 rounded-lg border border-white/15 focus:outline-none"
+                  className="w-full h-9 px-3 rounded-[10px] border"
                   autoFocus
                 />
               </div>
               <div>
-                <label className="block text-[#cbd5e1] mb-1">成员姓名 *</label>
+                <label className="block text-[#cbd5e1] font-medium mb-1.5">成员姓名 *</label>
                 <input
                   type="text"
                   value={inviteForm.name}
                   onChange={(e) => setInviteForm((f) => ({ ...f, name: e.target.value }))}
                   placeholder="输入姓名"
-                  className="w-full h-9 px-3 rounded-lg border border-white/15 focus:outline-none"
+                  className="w-full h-9 px-3 rounded-[10px] border"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[#cbd5e1] mb-1">所属部门</label>
+                  <label className="block text-[#cbd5e1] font-medium mb-1.5">所属部门</label>
                   <input
                     type="text"
                     list="og-dept-list"
                     value={inviteForm.department}
                     onChange={(e) => setInviteForm((f) => ({ ...f, department: e.target.value }))}
-                    className="w-full h-9 px-3 rounded-lg border border-white/15 focus:outline-none"
+                    className="w-full h-9 px-3 rounded-[10px] border"
                   />
                   <datalist id="og-dept-list">
                     {departments.map((d) => (
@@ -400,42 +428,42 @@ export function OrganizationView({ onClose }: { onClose: () => void }) {
                   </datalist>
                 </div>
                 <div>
-                  <label className="block text-[#cbd5e1] mb-1">权限角色</label>
-                  <select
+                  <label className="block text-[#cbd5e1] font-medium mb-1.5">权限角色</label>
+                  <OgSelect
+                    size="md"
+                    ariaLabel="权限角色"
                     value={inviteForm.role}
-                    onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value as UserAccount['role'] }))}
-                    className="w-full h-9 px-2.5 rounded-lg border border-white/15 focus:outline-none"
-                  >
-                    <option value="operator">平台运营</option>
-                    <option value="viewer">只读审计</option>
-                    <option value="admin">超级管理员</option>
-                  </select>
+                    onChange={(val) => setInviteForm((f) => ({ ...f, role: val as UserAccount['role'] }))}
+                    options={[
+                      { value: 'operator', label: '平台运营' },
+                      { value: 'viewer', label: '只读审计' },
+                      { value: 'admin', label: '超级管理员' },
+                    ]}
+                    className="w-full"
+                  />
                 </div>
               </div>
-              {inviteError && (
-                <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs">
-                  {inviteError}
-                </div>
-              )}
+              {inviteError && <div className="og-hint-box og-hint-danger">{inviteError}</div>}
             </div>
-            <div className="px-5 py-3.5 border-t border-white/[0.08] flex justify-end gap-2">
+            <div className="px-6 py-4 bg-white/[0.025] border-t border-white/[0.08] flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setInviteOpen(false)}
-                className="px-4 py-2 text-xs text-[#cbd5e1] border border-white/15 rounded-lg hover:bg-white/[0.06] cursor-pointer"
+                className="og-btn-ghost h-9 px-4 text-xs"
               >
                 取消
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-lg cursor-pointer"
+                className="og-btn-primary h-9 px-4 text-xs"
               >
                 确认邀请
               </button>
             </div>
-          </form>
-        </div>
-      )}
+            </form>
+          </div>,
+          document.body
+        )}
 
       <ConfirmModal
         open={deleteUserId !== null}

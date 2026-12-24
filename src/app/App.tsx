@@ -7,7 +7,6 @@ import {
   Cpu,
   Settings,
   ChevronDown,
-  ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -138,11 +137,21 @@ function WorkspaceShell() {
   const [perfMode, setPerfMode] = useState<PerformanceMode>(() => loadUiPreferences().perfMode);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const avatarCloseTimerRef = useRef<number | null>(null);
+  const avatarHoverOpenedAtRef = useRef<number>(0);
   const [hasImmersiveOverlay, setHasImmersiveOverlay] = useState(false);
 
   useEffect(() => {
     applyUiPreferencesToDom({ ...loadUiPreferences(), perfMode });
   }, [perfMode]);
+
+  useEffect(() => {
+    if (!avatarMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAvatarMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [avatarMenuOpen]);
 
   // 监测沉浸式页面/模态框/全屏画布（自动隐藏右下角 GitHub+版本号角标）
   useEffect(() => {
@@ -166,7 +175,19 @@ function WorkspaceShell() {
       window.clearTimeout(avatarCloseTimerRef.current);
       avatarCloseTimerRef.current = null;
     }
+    if (!avatarMenuOpen) {
+      avatarHoverOpenedAtRef.current = Date.now();
+    }
     setAvatarMenuOpen(true);
+  };
+
+  const handleAvatarButtonClick = () => {
+    // 若鼠标刚悬浮触发打开（< 350ms，含同帧同步触发），点击应保持打开而非立刻反向关闭
+    if (Date.now() - avatarHoverOpenedAtRef.current < 350) {
+      setAvatarMenuOpen(true);
+      return;
+    }
+    setAvatarMenuOpen((v) => !v);
   };
 
   const scheduleCloseAvatarMenu = () => {
@@ -175,7 +196,7 @@ function WorkspaceShell() {
     }
     avatarCloseTimerRef.current = window.setTimeout(() => {
       setAvatarMenuOpen(false);
-    }, 140);
+    }, 180);
   };
 
   const handleTogglePerfMode = (next: PerformanceMode) => {
@@ -331,25 +352,27 @@ function WorkspaceShell() {
   const navItemClass = (id: RouteId, indent = 0) => {
     const active = globalOverlay === null && activeRoute === id;
     const pad = indent === 0 ? 'pl-3' : indent === 1 ? 'pl-8' : 'pl-11';
-    return `w-full flex items-center gap-2.5 ${pad} pr-3 py-2 rounded-lg text-[13px] transition-all cursor-pointer ${
+    return `w-full flex items-center gap-2.5 ${pad} pr-3 py-2 rounded-[10px] text-[13px] transition-all duration-150 cursor-pointer ${
       active
-        ? 'bg-[#2563eb]/20 text-[#60a5fa] border border-[#60a5fa]/30 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-        : 'text-[#a6abba] border border-transparent hover:bg-white/[0.05] hover:text-[#e6e9f2]'
+        ? 'bg-[#4d8eff]/18 text-[#93c5fd] border border-[#4d8eff]/35 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_4px_14px_rgba(77,142,255,0.14)]'
+        : 'text-[#a6abba] border border-transparent hover:bg-white/[0.06] hover:text-[#e6e9f2]'
     }`;
   };
+
+  const viewKey = globalOverlay ? `overlay-${globalOverlay}` : `route-${activeRoute}`;
 
   return (
     <div className="og-admin-root relative h-screen flex bg-[#060913] text-[#e6e9f2] overflow-hidden">
       <OgRaytraceBackdrop perfMode={perfMode} />
 
-      {/* 左侧多级手风琴树状菜单（Obsidian Glass 侧栏，已移除左下角系统设置） */}
+      {/* 左侧多级手风琴树状菜单（Obsidian Glass 侧栏，平滑过渡） */}
       <aside
         className={`relative z-10 ${
-          sidebarOpen ? 'w-60' : 'w-0'
-        } transition-all duration-200 og-sidebar flex flex-col shrink-0 overflow-hidden`}
+          sidebarOpen ? 'w-60 opacity-100' : 'w-0 opacity-0'
+        } transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] og-sidebar flex flex-col shrink-0 overflow-hidden`}
       >
         <div className="h-14 px-4 border-b border-white/[0.08] flex items-center gap-2.5 shrink-0">
-          <AIBaseLogo size={30} className="rounded-lg shadow-[0_4px_14px_rgba(56,189,248,0.25)]" />
+          <AIBaseLogo size={30} className="rounded-[9px] shadow-[0_4px_16px_rgba(77,142,255,0.28)]" />
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[#e6e9f2] tracking-tight truncate">AIbase</div>
             <div className="text-[11px] text-[#767d8e] truncate">AI 能力统筹平台</div>
@@ -368,20 +391,21 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => toggleGroup('apps')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] cursor-pointer"
+              aria-expanded={expandedGroups.apps}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <LayoutGrid className="w-4 h-4 text-[#767d8e]" />
                 <span>应用管理</span>
               </span>
-              {expandedGroups.apps ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#767d8e]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[#767d8e]" />
-              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#767d8e] transition-transform duration-200 ${
+                  expandedGroups.apps ? 'rotate-0' : '-rotate-90'
+                }`}
+              />
             </button>
-            {expandedGroups.apps && (
-              <div className="mt-0.5 space-y-0.5">
+            <div className="og-accordion" data-open={expandedGroups.apps ? 'true' : 'false'}>
+              <div className="pt-0.5 space-y-0.5">
                 <button type="button" onClick={() => openRoute('app-list')} className={navItemClass('app-list', 1)}>
                   <Boxes className="w-3.5 h-3.5 shrink-0" />
                   <span>应用列表</span>
@@ -391,7 +415,7 @@ function WorkspaceShell() {
                   <span>任务管理</span>
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* 一级折叠组：AI能力中心 */}
@@ -399,20 +423,21 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => toggleGroup('ai')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] cursor-pointer"
+              aria-expanded={expandedGroups.ai}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <Sparkles className="w-4 h-4 text-[#767d8e]" />
                 <span>AI 能力中心</span>
               </span>
-              {expandedGroups.ai ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#767d8e]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[#767d8e]" />
-              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#767d8e] transition-transform duration-200 ${
+                  expandedGroups.ai ? 'rotate-0' : '-rotate-90'
+                }`}
+              />
             </button>
-            {expandedGroups.ai && (
-              <div className="mt-0.5 space-y-0.5">
+            <div className="og-accordion" data-open={expandedGroups.ai ? 'true' : 'false'}>
+              <div className="pt-0.5 space-y-0.5">
                 <button type="button" onClick={() => openRoute('ai-text')} className={navItemClass('ai-text', 1)}>
                   <FileText className="w-3.5 h-3.5 shrink-0" />
                   <span>文本管理</span>
@@ -435,17 +460,18 @@ function WorkspaceShell() {
                   <button
                     type="button"
                     onClick={() => toggleGroup('assets')}
-                    className="w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-lg text-[12px] text-[#a6abba] hover:bg-white/[0.05] cursor-pointer"
+                    aria-expanded={expandedGroups.assets}
+                    className="w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-[9px] text-[12px] text-[#a6abba] hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer"
                   >
                     <span>资产管理</span>
-                    {expandedGroups.assets ? (
-                      <ChevronDown className="w-3 h-3 text-[#767d8e]" />
-                    ) : (
-                      <ChevronRight className="w-3 h-3 text-[#767d8e]" />
-                    )}
+                    <ChevronDown
+                      className={`w-3 h-3 text-[#767d8e] transition-transform duration-200 ${
+                        expandedGroups.assets ? 'rotate-0' : '-rotate-90'
+                      }`}
+                    />
                   </button>
-                  {expandedGroups.assets && (
-                    <div className="mt-0.5">
+                  <div className="og-accordion" data-open={expandedGroups.assets ? 'true' : 'false'}>
+                    <div className="pt-0.5">
                       <button
                         type="button"
                         onClick={() => openRoute('ai-presets')}
@@ -455,7 +481,7 @@ function WorkspaceShell() {
                         <span>预设管理</span>
                       </button>
                     </div>
-                  )}
+                  </div>
                 </div>
 
                 <button type="button" onClick={() => openRoute('ai-rules')} className={navItemClass('ai-rules', 1)}>
@@ -463,7 +489,7 @@ function WorkspaceShell() {
                   <span>规则管理</span>
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* 一级折叠组：数据管理 */}
@@ -471,20 +497,21 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => toggleGroup('data')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] cursor-pointer"
+              aria-expanded={expandedGroups.data}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <Database className="w-4 h-4 text-[#767d8e]" />
                 <span>数据管理</span>
               </span>
-              {expandedGroups.data ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#767d8e]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[#767d8e]" />
-              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#767d8e] transition-transform duration-200 ${
+                  expandedGroups.data ? 'rotate-0' : '-rotate-90'
+                }`}
+              />
             </button>
-            {expandedGroups.data && (
-              <div className="mt-0.5 space-y-0.5">
+            <div className="og-accordion" data-open={expandedGroups.data ? 'true' : 'false'}>
+              <div className="pt-0.5 space-y-0.5">
                 <button type="button" onClick={() => openRoute('data-kb')} className={navItemClass('data-kb', 1)}>
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>知识库</span>
@@ -494,7 +521,7 @@ function WorkspaceShell() {
                   <span>数据集</span>
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* 一级折叠组：模型管理 */}
@@ -502,20 +529,21 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => toggleGroup('models')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] cursor-pointer"
+              aria-expanded={expandedGroups.models}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium text-[#cbd5e1] hover:bg-white/[0.05] hover:text-white transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <Cpu className="w-4 h-4 text-[#767d8e]" />
                 <span>模型管理</span>
               </span>
-              {expandedGroups.models ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#767d8e]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[#767d8e]" />
-              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#767d8e] transition-transform duration-200 ${
+                  expandedGroups.models ? 'rotate-0' : '-rotate-90'
+                }`}
+              />
             </button>
-            {expandedGroups.models && (
-              <div className="mt-0.5 space-y-0.5">
+            <div className="og-accordion" data-open={expandedGroups.models ? 'true' : 'false'}>
+              <div className="pt-0.5 space-y-0.5">
                 <button type="button" onClick={() => openRoute('model-registry')} className={navItemClass('model-registry', 1)}>
                   <Server className="w-3.5 h-3.5 shrink-0" />
                   <span>模型与渠道</span>
@@ -537,7 +565,7 @@ function WorkspaceShell() {
                   <span>模型评测</span>
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* 一级：数据报表 */}
@@ -556,8 +584,9 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="p-1.5 text-[#a6abba] hover:text-[#e6e9f2] hover:bg-white/[0.06] rounded-lg cursor-pointer transition-colors"
+              className="og-btn-ghost w-8 h-8 p-0 rounded-[10px] text-[#a6abba] hover:text-[#e6e9f2]"
               title={sidebarOpen ? '收起侧栏' : '展开侧栏'}
+              aria-label={sidebarOpen ? '收起侧栏' : '展开侧栏'}
             >
               {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
             </button>
@@ -582,7 +611,7 @@ function WorkspaceShell() {
                   setGlobalOverlay('settings');
                 }}
                 title="管理 Demo 本地数据目录与快照"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-400/30 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-[10px] border border-amber-400/30 bg-amber-500/14 text-amber-300 hover:bg-amber-500/22 hover:border-amber-400/50 transition-all duration-150 cursor-pointer"
               >
                 <FolderSync className="w-3.5 h-3.5" />
                 <span>
@@ -594,7 +623,7 @@ function WorkspaceShell() {
             {runtimeMode === 'production' && hasDemoBundle && (
               <a
                 href="./demo/"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#cbd5e1] hover:text-white border border-white/15 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] transition-colors"
+                className="og-btn-ghost h-8 px-3 text-xs font-medium rounded-[10px]"
               >
                 <span>独立 Demo</span>
                 <ExternalLink className="w-3 h-3" />
@@ -607,10 +636,10 @@ function WorkspaceShell() {
               onClick={() => setGlobalOverlay((prev) => (prev === 'organization' ? null : 'organization'))}
               title="组织架构"
               data-testid="header-org-btn"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-xs font-medium border transition-all duration-150 cursor-pointer ${
                 globalOverlay === 'organization'
-                  ? 'bg-[#2563eb]/20 border-[#60a5fa]/40 text-[#60a5fa]'
-                  : 'bg-white/[0.04] border-white/10 text-[#cbd5e1] hover:bg-white/[0.08] hover:text-white'
+                  ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
+                  : 'og-btn-ghost'
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -626,10 +655,10 @@ function WorkspaceShell() {
               }}
               title="系统设置"
               data-testid="header-settings-btn"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-xs font-medium border transition-all duration-150 cursor-pointer ${
                 globalOverlay === 'settings'
-                  ? 'bg-[#2563eb]/20 border-[#60a5fa]/40 text-[#60a5fa]'
-                  : 'bg-white/[0.04] border-white/10 text-[#cbd5e1] hover:bg-white/[0.08] hover:text-white'
+                  ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
+                  : 'og-btn-ghost'
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
@@ -644,10 +673,11 @@ function WorkspaceShell() {
             >
               <button
                 type="button"
-                onClick={() => setAvatarMenuOpen((v) => !v)}
+                onClick={handleAvatarButtonClick}
                 aria-label="用户菜单"
+                aria-expanded={avatarMenuOpen}
                 data-testid="header-user-avatar"
-                className="relative w-9 h-9 rounded-full p-0.5 bg-gradient-to-br from-[#38bdf8]/60 to-[#6366f1]/70 hover:from-[#38bdf8] hover:to-[#6366f1] transition-all cursor-pointer flex items-center justify-center shadow-[0_0_16px_rgba(56,189,248,0.22)]"
+                className="relative w-9 h-9 rounded-full p-0.5 bg-gradient-to-br from-[#4d8eff]/75 to-[#6366f1]/80 hover:from-[#649dff] hover:to-[#818cf8] hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center shadow-[0_0_18px_rgba(77,142,255,0.28)]"
               >
                 {currentUser.avatarUrl ? (
                   <img
@@ -663,35 +693,35 @@ function WorkspaceShell() {
               </button>
 
               {avatarMenuOpen && (
-                <div className="absolute right-0 top-full pt-2 z-50 w-60">
+                <div className="absolute right-0 top-full pt-2.5 z-50 w-[252px]">
                   <div
                     data-testid="avatar-hover-menu"
-                    className="og-popover p-2 space-y-1 text-xs animate-in fade-in"
+                    className="og-popover-menu og-popover-enter p-2.5 space-y-1 text-xs"
                   >
                     {/* 当前用户简卡 */}
-                    <div className="px-2.5 py-2 border-b border-white/10 mb-1">
-                      <div className="font-semibold text-[#e6e9f2] truncate">{currentUser.name}</div>
-                      <div className="text-[11px] font-mono text-[#767d8e] truncate">{currentUser.email}</div>
+                    <div className="px-3 py-2.5 border-b border-white/[0.08] mb-1.5">
+                      <div className="text-[13px] font-semibold text-[#e6e9f2] truncate">{currentUser.name}</div>
+                      <div className="text-[11px] font-mono text-[#767d8e] truncate mt-0.5">{currentUser.email}</div>
                     </div>
 
                     {/* 1. 性能模式（高 / 低） */}
-                    <div className="px-2.5 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-1.5">
+                    <div className="px-3 py-2.5 rounded-[12px] bg-white/[0.035] border border-white/[0.07] space-y-2 mb-1">
                       <div className="flex items-center justify-between text-[#cbd5e1]">
                         <span className="inline-flex items-center gap-1.5 font-medium">
-                          <Gauge className="w-3.5 h-3.5 text-[#38bdf8]" />
+                          <Gauge className="w-3.5 h-3.5 text-[#4d8eff]" />
                           性能模式
                         </span>
-                        <span className="text-[10px] font-mono text-[#767d8e]">
+                        <span className="text-[10px] font-mono text-[#8892a8]">
                           {perfMode === 'high' ? '光影玻璃' : '极速节能'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-black/30 border border-white/10">
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-black/35 border border-white/[0.08]">
                         <button
                           type="button"
                           onClick={() => handleTogglePerfMode('high')}
-                          className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`py-1.5 rounded-[7px] text-[11px] font-semibold transition-all duration-150 cursor-pointer ${
                             perfMode === 'high'
-                              ? 'bg-[#2563eb] text-white shadow-sm'
+                              ? 'bg-[#4d8eff] text-[#001c46] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(77,142,255,0.35)]'
                               : 'text-[#a6abba] hover:text-white'
                           }`}
                         >
@@ -700,9 +730,9 @@ function WorkspaceShell() {
                         <button
                           type="button"
                           onClick={() => handleTogglePerfMode('low')}
-                          className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`py-1.5 rounded-[7px] text-[11px] font-semibold transition-all duration-150 cursor-pointer ${
                             perfMode === 'low'
-                              ? 'bg-[#2563eb] text-white shadow-sm'
+                              ? 'bg-[#4d8eff] text-[#001c46] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(77,142,255,0.35)]'
                               : 'text-[#a6abba] hover:text-white'
                           }`}
                         >
@@ -718,9 +748,9 @@ function WorkspaceShell() {
                         setAvatarMenuOpen(false);
                         setGlobalOverlay('interface-customize');
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-left text-[#cbd5e1] hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
+                      className="og-menu-item"
                     >
-                      <Palette className="w-3.5 h-3.5 text-[#a5b4fc]" />
+                      <Palette className="w-4 h-4 text-[#a5b4fc]" />
                       <span>界面自定义</span>
                     </button>
 
@@ -731,13 +761,13 @@ function WorkspaceShell() {
                         setAvatarMenuOpen(false);
                         setGlobalOverlay('user-profile');
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-left text-[#cbd5e1] hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
+                      className="og-menu-item"
                     >
-                      <UserCircle2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+                      <UserCircle2 className="w-4 h-4 text-[#38bdf8]" />
                       <span>个人信息</span>
                     </button>
 
-                    <div className="my-1 border-t border-white/10" />
+                    <div className="my-1 border-t border-white/[0.08]" />
 
                     {/* 4. 退出登录 */}
                     <button
@@ -746,9 +776,9 @@ function WorkspaceShell() {
                         setAvatarMenuOpen(false);
                         logout();
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-left text-red-400 hover:text-red-300 hover:bg-red-500/10 flex items-center gap-2 transition-colors cursor-pointer"
+                      className="og-menu-item og-menu-item-danger"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
+                      <LogOut className="w-4 h-4" />
                       <span>退出登录</span>
                     </button>
                   </div>
@@ -760,26 +790,26 @@ function WorkspaceShell() {
 
         {/* 多 Tab 工作区标签页栏 */}
         {globalOverlay === null && (
-          <div className="bg-[#0b0f1b]/70 border-b border-white/[0.08] px-4 flex items-center gap-1 overflow-x-auto shrink-0">
+          <div className="bg-[#090d18]/65 backdrop-blur-md border-b border-white/[0.08] px-4 py-1.5 flex items-center gap-1.5 overflow-x-auto shrink-0">
             {tabs.map((tab) => {
               const active = activeRoute === tab.id;
               return (
                 <div
                   key={tab.id}
                   onClick={() => setActiveRoute(tab.id)}
-                  className={`group relative flex items-center gap-2 px-3.5 py-2 text-xs font-medium cursor-pointer border-x border-transparent transition-colors shrink-0 ${
+                  className={`group relative flex items-center gap-2 px-3 py-1.5 rounded-[9px] text-xs font-medium cursor-pointer border transition-all duration-150 shrink-0 ${
                     active
-                      ? 'bg-[#12192c] text-[#60a5fa] border-white/10 -mb-px'
-                      : 'text-[#8892a8] hover:text-[#e6e9f2] hover:bg-white/[0.04]'
+                      ? 'bg-[#4d8eff]/16 text-[#93c5fd] border-[#4d8eff]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                      : 'text-[#8892a8] border-transparent hover:text-[#e6e9f2] hover:bg-white/[0.05]'
                   }`}
                 >
-                  {active && <span className="absolute top-0 left-0 right-0 h-0.5 bg-[#4d8eff]" />}
                   <span>{tab.title}</span>
                   {tabs.length > 1 && (
                     <button
                       type="button"
                       onClick={(e) => closeTab(e, tab.id)}
-                      className="p-0.5 rounded text-[#767d8e] hover:text-[#e6e9f2] hover:bg-white/10 cursor-pointer"
+                      aria-label={`关闭 ${tab.title}`}
+                      className="p-0.5 rounded-full text-[#767d8e] hover:text-[#e6e9f2] hover:bg-white/12 transition-colors cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -790,9 +820,11 @@ function WorkspaceShell() {
           </div>
         )}
 
-        {/* 主内容视口 */}
+        {/* 主内容视口（切换页面具备平滑 Obsidian Spring 入场过渡） */}
         <main className={`flex-1 overflow-y-auto p-5 ${!hasImmersiveOverlay ? 'pb-12' : ''}`}>
-          {renderMainContent()}
+          <div key={viewKey} className="h-full og-view-enter">
+            {renderMainContent()}
+          </div>
         </main>
       </div>
 
@@ -810,7 +842,7 @@ export default function App() {
   return (
     <PlatformProvider>
       <WorkspaceShell />
-      <Toaster position="top-right" richColors theme="dark" />
+      <Toaster position="top-right" theme="dark" />
     </PlatformProvider>
   );
 }

@@ -60,11 +60,11 @@ export function OgSettingsHubCard({ title, accent, items }: OgSettingsHubCardPro
               className="group flex flex-col items-center gap-2.5 w-[88px] text-center focus:outline-none cursor-pointer"
             >
               <div
-                className={`relative w-[56px] h-[56px] rounded-[16px] border flex items-center justify-center transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-[#4d8eff]/60 group-hover:shadow-[0_10px_24px_rgba(77,142,255,0.22)] ${TILE_ICON_BOX_CLASS[tone]}`}
+                className={`relative w-[56px] h-[56px] rounded-[16px] border flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.34,1.36,0.64,1)] group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 group-hover:border-[#4d8eff]/65 group-hover:shadow-[0_12px_28px_rgba(77,142,255,0.26)] ${TILE_ICON_BOX_CLASS[tone]}`}
               >
                 {item.icon}
                 {item.badge && (
-                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-[#2563eb] text-white text-[9px] font-mono leading-none border border-[#60a5fa]/50">
+                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-[#4d8eff] text-[#001c46] font-bold text-[9px] font-mono leading-none border border-white/40 shadow-[0_2px_8px_rgba(77,142,255,0.45)]">
                     {item.badge}
                   </span>
                 )}

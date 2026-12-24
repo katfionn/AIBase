@@ -10,7 +10,6 @@ import {
   Eye,
   Edit2,
   Trash2,
-  X,
   Copy,
   Download,
   Upload,
@@ -43,6 +42,8 @@ import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { StorageArchitecturePanel } from '../components/platform/StorageArchitecturePanel';
 import { OgSettingsHubCard } from '../components/obsidian/OgSettingsHubCard';
+import { OgCloseButton } from '../components/obsidian/OgCloseButton';
+import { OgSelect } from '../components/obsidian/OgSelect';
 
 type SettingsSection = 'hub' | 'notifications' | 'members' | 'storage';
 
@@ -345,7 +346,7 @@ export function SystemSettingsView({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-[#cbd5e1] bg-white/[0.05] border border-white/15 rounded-lg hover:bg-white/[0.1] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="og-btn-ghost h-9 px-3.5 text-xs"
             >
               <ArrowLeft size={14} /> 返回控制台
             </button>
@@ -495,7 +496,7 @@ export function SystemSettingsView({
   if (section === 'notifications') {
     const isReadOnly = notifDrawerMode === 'view';
     return (
-      <div className="h-full flex flex-col bg-[#F7F8FA] p-5 overflow-hidden">
+      <div className="h-full flex flex-col overflow-hidden og-tab-enter">
         <div className="flex-1 flex flex-col bg-white rounded-xl border border-slate-200 overflow-hidden relative">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -715,20 +716,23 @@ export function SystemSettingsView({
               placeholder="通知名称模糊搜索"
               className="h-8 px-3 w-48 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
             />
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="按通知类型筛选"
               value={notifQueryType}
-              onChange={(e) => {
-                setNotifQueryType(e.target.value);
+              onChange={(val) => {
+                setNotifQueryType(val);
                 setNotifPage(1);
               }}
-              className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-            >
-              <option value="">全部类型</option>
-              <option value="feishu">飞书 API</option>
-              <option value="dingtalk">钉钉 API</option>
-              <option value="wecom">企微机器人</option>
-              <option value="webhook">Webhook 通知</option>
-            </select>
+              options={[
+                { value: '', label: '全部类型' },
+                { value: 'feishu', label: '飞书 API' },
+                { value: 'dingtalk', label: '钉钉 API' },
+                { value: 'wecom', label: '企微机器人' },
+                { value: 'webhook', label: 'Webhook 通知' },
+              ]}
+              className="w-36"
+            />
             <button
               type="button"
               onClick={() => {
@@ -842,13 +846,7 @@ export function SystemSettingsView({
                   <h3 className="text-sm font-semibold text-slate-900">
                     {alertForm.id ? '编辑告警规则' : '新增告警规则'}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setAlertModalOpen(false)}
-                    className="p-1 text-slate-400 hover:text-slate-600"
-                  >
-                    <X size={16} />
-                  </button>
+                  <OgCloseButton onClick={() => setAlertModalOpen(false)} ariaLabel="关闭告警规则弹窗" />
                 </div>
                 <div className="p-5 space-y-4 text-xs">
                   <div>
@@ -956,13 +954,7 @@ export function SystemSettingsView({
                       ? `编辑通知渠道 #${notifForm.id}`
                       : `查看通知渠道 #${notifForm.id}`}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setIsNotifDrawerOpen(false)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
-                  >
-                    <X size={16} />
-                  </button>
+                  <OgCloseButton onClick={() => setIsNotifDrawerOpen(false)} ariaLabel="关闭通知渠道抽屉" />
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 space-y-5">
@@ -1511,13 +1503,7 @@ export function SystemSettingsView({
             >
               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-slate-900">邀请新成员加入 AIbase</h3>
-                <button
-                  type="button"
-                  onClick={() => setInviteOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
-                >
-                  <X size={16} />
-                </button>
+                <OgCloseButton onClick={() => setInviteOpen(false)} ariaLabel="关闭邀请弹窗" />
               </div>
               <div className="p-5 space-y-4">
                 <div>

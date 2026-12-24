@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle } from 'lucide-react';
 import { OgCloseButton } from '../obsidian/OgCloseButton';
 
@@ -24,56 +26,71 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onCancel]);
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" data-og-immersive="true">
-      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative og-popover w-full max-w-[440px] overflow-hidden animate-in zoom-in-95">
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="og-admin-root fixed inset-0 z-[95] flex items-center justify-center p-4 og-backdrop-enter"
+      data-og-immersive="true"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="og-confirm-title"
+    >
+      <div className="absolute inset-0 bg-[#04060d]/72 backdrop-blur-sm" onClick={onCancel} />
+      <div className="relative z-10 og-popover og-modal-enter w-full max-w-[448px] overflow-hidden">
+        <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
             <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+              className={`w-9 h-9 rounded-[11px] flex items-center justify-center shrink-0 ${
                 danger
-                  ? 'bg-red-500/15 text-red-400 border border-red-400/25'
-                  : 'bg-blue-500/15 text-blue-400 border border-blue-400/25'
+                  ? 'bg-red-500/15 text-red-400 border border-red-400/30'
+                  : 'bg-[#4d8eff]/15 text-[#4d8eff] border border-[#4d8eff]/30'
               }`}
             >
-              <AlertTriangle size={16} />
+              <AlertTriangle size={17} />
             </div>
-            <h3 className="text-sm font-semibold text-[#e6e9f2]">{title}</h3>
+            <h3 id="og-confirm-title" className="text-[15px] font-semibold text-[#e6e9f2]">
+              {title}
+            </h3>
           </div>
           <OgCloseButton onClick={onCancel} ariaLabel="关闭弹窗" />
         </div>
 
-        <div className="px-5 py-4 space-y-2.5">
-          <p className="text-sm text-[#cbd5e1] leading-relaxed">{description}</p>
-          {note && (
-            <p className="text-xs text-[#a6abba] bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2">
-              {note}
-            </p>
-          )}
+        <div className="px-6 py-5 space-y-3">
+          <p className="text-[13.5px] text-[#cbd5e1] leading-relaxed">{description}</p>
+          {note && <div className="og-hint-box text-xs">{note}</div>}
         </div>
 
-        <div className="px-5 py-3.5 bg-white/[0.03] border-t border-white/10 flex items-center justify-end gap-2.5">
+        <div className="px-6 py-4 bg-white/[0.025] border-t border-white/[0.08] flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-xs font-medium text-[#cbd5e1] bg-white/[0.05] border border-white/15 rounded-lg hover:bg-white/[0.1] transition-colors whitespace-nowrap cursor-pointer"
+            className="og-btn-ghost h-9 px-4 text-xs font-medium whitespace-nowrap"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 text-xs font-medium text-white rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
-            }`}
+            className={`${danger ? 'og-btn-danger' : 'og-btn-primary'} h-9 px-4 text-xs whitespace-nowrap`}
           >
             {confirmLabel}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
