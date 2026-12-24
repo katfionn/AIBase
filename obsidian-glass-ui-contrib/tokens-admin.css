@@ -1,0 +1,55 @@
+/* Standalone Obsidian Glass UI Enterprise Admin Tokens & Primitives */
+:root {
+  --og-bg-deep: #060913;
+  --og-surface: #0b0e15;
+  --og-surface-low: #10131a;
+  --og-surface-container: #141925;
+  --og-surface-high: #1b2232;
+  --og-bg-card: rgba(13, 20, 36, 0.56);
+  --og-bg-subcard: rgba(16, 23, 40, 0.68);
+  --og-bg-popover: rgba(11, 16, 30, 0.92);
+  --og-bg-input: rgba(9, 14, 26, 0.78);
+  --og-border-glass: rgba(148, 163, 184, 0.16);
+  --og-border-strong: rgba(177, 198, 249, 0.28);
+  --og-border-specular: rgba(255, 255, 255, 0.14);
+  --og-text-primary: #e6e9f2;
+  --og-text-secondary: #a6abba;
+  --og-text-muted: #767d8e;
+  --og-primary: #4d8eff;
+  --og-blur-card: 16px;
+  --og-blur-popover: 22px;
+  --og-shadow-card: inset 0 1px 0 var(--og-border-specular), 0 14px 36px rgba(0, 0, 0, 0.34);
+  --og-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.og-card {
+  background: var(--og-bg-card);
+  border: 1px solid var(--og-border-glass);
+  border-radius: 14px;
+  backdrop-filter: blur(var(--og-blur-card)) saturate(135%);
+  box-shadow: var(--og-shadow-card);
+}
+
+.modal-close-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--og-border-glass);
+  color: var(--og-text-secondary);
+  cursor: pointer;
+}
+
+.og-pagination-btn.is-active {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+body.eco-mode .og-card {
+  backdrop-filter: none !important;
+  background-color: #101522 !important;
+}

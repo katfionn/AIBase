@@ -4,11 +4,13 @@ import {
   ChevronRight,
   ChevronUp,
   EyeOff,
+  Lock,
   Plus,
   Power,
   Search,
   SlidersHorizontal,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import type {
   ModelHyperparamItem,
@@ -494,9 +496,25 @@ export function ModelHyperparamEditor({
       valueType: 'string',
       value: '',
       isCustom: false,
+      enabled: true,
+      allowDownstreamEdit: true,
     };
     onChangeItems([...items, newRow]);
     if (!expanded) setExpanded(true);
+  };
+
+  const handleToggleRowEnabled = (id: string) => {
+    onChangeItems(
+      items.map((it) => (it.id === id ? { ...it, enabled: it.enabled === false ? true : false } : it))
+    );
+  };
+
+  const handleToggleRowDownstreamEdit = (id: string) => {
+    onChangeItems(
+      items.map((it) =>
+        it.id === id ? { ...it, allowDownstreamEdit: it.allowDownstreamEdit === false ? true : false } : it
+      )
+    );
   };
 
   const handleRemoveRow = (id: string) => {
@@ -645,18 +663,25 @@ export function ModelHyperparamEditor({
           onClick={() => setExpanded(true)}
           className="px-3.5 py-2 border-t border-slate-100 bg-white rounded-b-lg flex flex-wrap items-center gap-1.5 cursor-pointer hover:bg-slate-50/50"
         >
-          {validItems.slice(0, 4).map((it) => (
-            <span
-              key={it.id}
-              className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
-                enabled
-                  ? 'bg-slate-50 border-slate-200 text-slate-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-400 line-through'
-              }`}
-            >
-              {it.key}={formatPreviewValue(it)}
-            </span>
-          ))}
+          {validItems.slice(0, 4).map((it) => {
+            const rowDisabled = !enabled || it.enabled === false;
+            const rowLocked = it.allowDownstreamEdit === false;
+            return (
+              <span
+                key={it.id}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[11px] border ${
+                  rowDisabled
+                    ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
+                    : rowLocked
+                    ? 'bg-amber-50/70 border-amber-200 text-amber-800'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                {rowLocked && !rowDisabled && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                {it.key}={formatPreviewValue(it)}
+              </span>
+            );
+          })}
           {validItems.length > 4 && (
             <span className="text-[11px] text-slate-400">+{validItems.length - 4} 项</span>
           )}
@@ -684,26 +709,73 @@ export function ModelHyperparamEditor({
             <div className={`space-y-2 ${!enabled ? 'opacity-60' : ''}`}>
               {items.map((item) => {
                 const spec = findHyperparamSpec(item.key);
+                const rowEnabled = item.enabled !== false;
+                const rowEditableDownstream = item.allowDownstreamEdit !== false;
+                const rowControlsDisabled = !enabled || !rowEnabled;
                 return (
-                  <div key={item.id} className="space-y-1">
-                    <div className="flex items-center gap-2">
+                  <div
+                    key={item.id}
+                    className={`space-y-1 ${!rowEnabled ? 'opacity-60' : ''}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {/* 单项启用开关 */}
+                      <button
+                        type="button"
+                        disabled={!enabled}
+                        onClick={() => handleToggleRowEnabled(item.id)}
+                        title={rowEnabled ? '当前已启用（点击停用并清理下游该参数）' : '当前已停用（点击重新启用）'}
+                        aria-label={`${rowEnabled ? '停用' : '启用'}参数 ${item.key || '未命名'}`}
+                        className={`h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer disabled:opacity-40 ${
+                          rowEnabled
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'border-slate-200 bg-slate-100 text-slate-400 hover:text-slate-600'
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                      </button>
+
                       {/* 左侧：参数选择 / 自定义输入 */}
                       <ParamKeyCombobox
                         value={item.key}
                         modelType={modelType}
-                        disabled={!enabled}
+                        disabled={rowControlsDisabled}
                         usedKeys={usedKeys}
                         onSelectSpec={(s) => handleSelectSpec(item.id, s)}
                         onTypeCustomKey={(k) => handleTypeCustomKey(item.id, k)}
                       />
 
-                      {/* 右侧：动态数值控件（未选参数前不可编辑） */}
+                      {/* 右侧：动态数值控件（未选参数前不可编辑；锁定下游时模型侧仍可修改） */}
                       <ParamValueControl
                         item={item}
-                        disabled={!enabled}
+                        disabled={rowControlsDisabled}
                         onChangeValue={(v) => handleUpdateValue(item.id, v)}
                         onChangeCustomType={(t) => handleUpdateCustomType(item.id, t)}
                       />
+
+                      {/* 下游编辑权限锁定开关 */}
+                      <button
+                        type="button"
+                        disabled={rowControlsDisabled}
+                        onClick={() => handleToggleRowDownstreamEdit(item.id)}
+                        title={
+                          rowEditableDownstream
+                            ? '允许下游编辑（点击锁定为下游只读，运行时强制使用模型值）'
+                            : '已锁定下游编辑（下游只读且运行时强制生效；模型侧仍可修改）'
+                        }
+                        aria-label={`${rowEditableDownstream ? '锁定下游编辑' : '允许下游编辑'} ${item.key || '未命名'}`}
+                        className={`h-8 px-2 shrink-0 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 ${
+                          rowEditableDownstream
+                            ? 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+                            : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        {rowEditableDownstream ? (
+                          <Unlock className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Lock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span className="hidden sm:inline">{rowEditableDownstream ? '可改' : '锁定'}</span>
+                      </button>
 
                       {/* 删除字段 */}
                       <button
@@ -716,16 +788,22 @@ export function ModelHyperparamEditor({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {spec && (
-                      <div className="pl-1 text-[10px] text-slate-400 flex items-center justify-between gap-2">
-                        <span className="truncate">{spec.label}：{spec.description}</span>
-                        {spec.min !== undefined && spec.max !== undefined && (
-                          <span className="font-mono shrink-0">
-                            [{spec.min} ~ {spec.max}]
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <div className="pl-9 text-[10px] text-slate-400 flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {!rowEnabled
+                          ? '已停用：保存后将从下游能力与应用自动清理'
+                          : !rowEditableDownstream
+                          ? '下游只读锁定：下游不可覆盖，运行时强制应用当前模型值'
+                          : spec
+                          ? `${spec.label}：${spec.description}`
+                          : '自定义推理超参数（下游可继承与覆写）'}
+                      </span>
+                      {spec && spec.min !== undefined && spec.max !== undefined && (
+                        <span className="font-mono shrink-0">
+                          [{spec.min} ~ {spec.max}]
+                        </span>
+                      )}
+                    </div>
                   </div>
                 );
               })}

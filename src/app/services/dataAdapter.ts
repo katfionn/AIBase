@@ -17,6 +17,7 @@ import {
   saveDemoChannelSecret,
 } from './demoUpstreamClient';
 import type { DiscoveredRemoteModelMetadata } from '../utils/modelConfigRegistry';
+import { resolveEffectiveRuntimeGovernance } from '../utils/modelGovernance';
 
 export class ProductionInvokeError extends Error {
   taskId?: string;
@@ -322,6 +323,68 @@ export async function loginWithPassword(
   const token = `demo_${Date.now()}`;
   setAuthToken(token);
   return { token, user: activeUser };
+}
+
+export async function updateUserProfileApi(
+  mode: RuntimeMode,
+  user: UserAccount,
+  patch: { name: string; avatarUrl?: string }
+): Promise<UserAccount> {
+  const cleanName = patch.name.trim();
+  if (!cleanName || cleanName.length > 32) {
+    throw new Error('昵称长度需在 1~32 个字符之间');
+  }
+  if (mode === 'production') {
+    const res = await fetch('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ name: cleanName, avatarUrl: patch.avatarUrl }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || '个人资料保存失败');
+    return payload.user as UserAccount;
+  }
+  return {
+    ...user,
+    name: cleanName,
+    avatarUrl: patch.avatarUrl || undefined,
+  };
+}
+
+export async function changeUserPasswordApi(
+  mode: RuntimeMode,
+  user: UserAccount,
+  oldPassword: string,
+  newPassword: string
+): Promise<void> {
+  if (!oldPassword || !newPassword) {
+    throw new Error('请输入当前密码与新密码');
+  }
+  if (newPassword.length < 8) {
+    throw new Error('新密码长度至少需要 8 位字符');
+  }
+  if (mode === 'production') {
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || '密码修改失败');
+    return;
+  }
+
+  const normalized = user.email.trim().toLowerCase();
+  const hashes = getDemoHashes();
+  const savedHash = hashes[normalized];
+  if (savedHash) {
+    const inputHash = await sha256Hex(`aibase:${normalized}:${oldPassword}`);
+    if (inputHash !== savedHash) throw new Error('当前密码不正确，请核对后重试');
+  } else if (oldPassword.length < 6) {
+    throw new Error('当前密码验证失败');
+  }
+  const nextHash = await sha256Hex(`aibase:${normalized}:${newPassword}`);
+  saveDemoHash(normalized, nextHash);
 }
 
 export async function testChannelLatency(
@@ -872,24 +935,72 @@ export async function executeAppDryRun(
     };
   }
 
-  // Demo 纯前端模式：优先尝试调用用户配置的真实渠道与真实 API Key，仅在真实请求失败或未录入真实密钥时降级为模拟输出
+  // Demo 纯前端模式：先执行与生产完全一致的模型治理校验，再优先尝试真实渠道请求
   const capPrefixRaw = (payload.capabilityId || 'text/').split('/')[0];
   const capPrefix: 'text' | 'img' | 'audio' | 'video' =
     capPrefixRaw === 'img' || capPrefixRaw === 'audio' || capPrefixRaw === 'video' ? capPrefixRaw : 'text';
   const nowStr = formatDateTime();
 
+  const demoDb = payload.demoDb || (await loadLocalDatabase());
+  const capObj = payload.capabilityId
+    ? demoDb.capabilities.find((c) => c.id === payload.capabilityId)
+    : undefined;
+  const targetModelId = payload.modelId || capObj?.baseModel;
+  const modelCfg = targetModelId ? demoDb.models.find((m) => m.id === targetModelId) : undefined;
+
+  let enforcedEffectiveParams: Record<string, unknown> | undefined = payload.overrides;
+  let modelSnapshot = undefined;
+
+  if (modelCfg) {
+    const gov = resolveEffectiveRuntimeGovernance({
+      model: modelCfg,
+      capability: capObj,
+      requestOverrides: payload.overrides,
+      requestedFeatures: {
+        functionCalling:
+          payload.enabledTools && payload.enabledTools.length > 0 ? true : undefined,
+      },
+      capturedAt: nowStr,
+    });
+    if (!gov.ok) {
+      const failedTask: TaskRecord = {
+        id: `TSK-${Date.now().toString().slice(-8)}`,
+        createTime: nowStr,
+        appType: payload.appType,
+        appId: payload.appId,
+        appName: payload.appName,
+        businessLine: targetBizLine,
+        status: 'failed',
+        errorCode: gov.errorCode,
+        errorMessage: `${gov.message} ${gov.remediationHint}`,
+        durationMs: 12,
+        inputSummary: payload.userInput.slice(0, 80),
+        modelId: targetModelId,
+        modelSnapshot: gov.modelSnapshot,
+        estimatedTokens: 0,
+        estimatedCredits: 0,
+      };
+      throw new ProductionInvokeError(`${gov.message} ${gov.remediationHint}`, {
+        taskId: failedTask.id,
+        errorCode: gov.errorCode,
+        task: failedTask,
+      });
+    }
+    enforcedEffectiveParams = gov.effectiveParams;
+    modelSnapshot = gov.modelSnapshot;
+  }
+
   let fallbackReason: string | undefined;
   let fallbackChannelName: string | undefined;
 
-  if (payload.modelId) {
-    const demoDb = payload.demoDb || (await loadLocalDatabase());
+  if (targetModelId) {
     const upstream = await invokeDemoUpstreamRealFirst({
       db: demoDb,
-      modelId: payload.modelId,
+      modelId: targetModelId,
       capabilityCategory: capPrefix,
       prompt: payload.promptPreview || payload.userInput,
       systemPrompt: payload.systemPrompt,
-      overrides: payload.overrides,
+      overrides: enforcedEffectiveParams,
     });
     if (upstream.ok) {
       const totalTokens =
@@ -906,7 +1017,8 @@ export async function executeAppDryRun(
         durationMs: upstream.latencyMs,
         inputSummary: payload.userInput.slice(0, 80),
         outputSummary: upstream.output.slice(0, 140),
-        modelId: payload.modelId,
+        modelId: targetModelId,
+        modelSnapshot,
         estimatedTokens: totalTokens,
         estimatedCredits: Number(((totalTokens / 1000) * 1.2 + 0.3).toFixed(2)),
       };
@@ -958,7 +1070,8 @@ export async function executeAppDryRun(
     durationMs: latencyMs,
     inputSummary: payload.userInput.slice(0, 80),
     outputSummary: output.slice(0, 140),
-    modelId: payload.modelId,
+    modelId: targetModelId,
+    modelSnapshot,
     estimatedTokens: estTokens,
     estimatedCredits: estCredits,
   };

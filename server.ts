@@ -21,6 +21,10 @@ import {
 } from './src/app/types/platform.ts';
 import { retrieveChunksFromKnowledgeBase } from './src/app/utils/ragChunker.ts';
 import {
+  buildModelGovernanceMetadata,
+  resolveEffectiveRuntimeGovernance,
+} from './src/app/utils/modelGovernance.ts';
+import {
   aggregateEvaluationJob,
   buildBlindOrder,
   buildJudgePrompt,
@@ -69,7 +73,6 @@ import {
   sendRealNotification,
   type UpstreamChatContent,
 } from './src/server/prodEngines.ts';
-import { buildActiveHyperparamPayload } from './src/app/utils/modelConfigRegistry.ts';
 import {
   ProductionStorageManager,
   testExternalStorageConnection,
@@ -624,6 +627,53 @@ async function startServer() {
     const user = resolveSessionUser(req);
     if (!user) return res.status(401).json({ error: '未登录或会话已过期' });
     res.json({ user });
+  });
+
+  app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res) => {
+    const current = req.authUser;
+    if (!current) return res.status(401).json({ error: '未登录或会话已过期' });
+    const nextName = String(req.body?.name ?? current.name).trim();
+    if (!nextName || nextName.length > 32) {
+      return res.status(400).json({ error: '昵称长度需在 1~32 个字符之间' });
+    }
+    const rawAvatar = typeof req.body?.avatarUrl === 'string' ? req.body.avatarUrl.trim() : current.avatarUrl;
+    if (rawAvatar && rawAvatar.length > 512 * 1024) {
+      return res.status(400).json({ error: '头像数据过大，请上传 512KB 以内的图片' });
+    }
+    const idx = dbCache.users.findIndex((u) => u.id === current.id);
+    if (idx === -1) return res.status(404).json({ error: '用户不存在' });
+    const updatedUser: UserAccount = {
+      ...dbCache.users[idx],
+      name: nextName,
+      avatarUrl: rawAvatar || undefined,
+    };
+    const nextUsers = [...dbCache.users];
+    nextUsers[idx] = updatedUser;
+    saveDb({ ...dbCache, users: nextUsers });
+    return res.json({ user: updatedUser });
+  });
+
+  app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+    const current = req.authUser;
+    if (!current) return res.status(401).json({ error: '未登录或会话已过期' });
+    const oldPassword = String(req.body?.oldPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    if (!oldPassword || !newPassword) {
+      return res.status(400).json({ error: '请输入当前密码与新密码' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: '新密码长度至少需要 8 位字符' });
+    }
+    const email = current.email.toLowerCase();
+    const storedHash = authHashes[email];
+    const envAdminPasscode = (process.env.ADMIN_BOOTSTRAP_PASSCODE || '').trim();
+    const envMatched = current.role === 'admin' && envAdminPasscode && timingSafeStringEqual(oldPassword, envAdminPasscode);
+    if (!envMatched && (!storedHash || !verifyPassword(oldPassword, storedHash))) {
+      return res.status(401).json({ error: '当前密码验证失败，请核对后重试' });
+    }
+    authHashes[email] = hashPassword(newPassword);
+    saveAuthHashes();
+    return res.json({ ok: true });
   });
 
   // =========================================================================
@@ -2353,7 +2403,48 @@ async function startServer() {
     }
 
     const modelCfg = dbCache.models.find((m) => m.id === resolved.modelId);
-    const activeExtraParams = buildActiveHyperparamPayload(modelCfg);
+    const reqOverrides =
+      req.body?.overrides && typeof req.body.overrides === 'object'
+        ? (req.body.overrides as Record<string, unknown>)
+        : undefined;
+    const reqFeatures =
+      req.body?.requestedFeatures && typeof req.body.requestedFeatures === 'object'
+        ? req.body.requestedFeatures
+        : {
+            functionCalling: Array.isArray(req.body?.enabledTools) && req.body.enabledTools.length > 0 ? true : undefined,
+          };
+    const gov = resolveEffectiveRuntimeGovernance({
+      model: modelCfg,
+      capability: capObj,
+      requestOverrides: reqOverrides,
+      requestedFeatures: reqFeatures,
+      capturedAt: formatServerTime(),
+    });
+    if (!gov.ok) {
+      const task = await appendTaskAndPersist({
+        id: taskId,
+        createTime: formatServerTime(),
+        appType: appType || 'simple',
+        appId: String(appId),
+        appName: String(appName),
+        businessLine: targetBizLine,
+        status: 'failed',
+        errorCode: gov.errorCode,
+        errorMessage: `${gov.message} ${gov.remediationHint}`,
+        durationMs: 12,
+        inputSummary: inGuard.sanitizedText.slice(0, 80),
+        modelId: resolved.modelId,
+        modelSnapshot: gov.modelSnapshot,
+        estimatedTokens: 0,
+        estimatedCredits: 0,
+      });
+      return res.status(gov.httpStatus).json({
+        error: `${gov.message} ${gov.remediationHint}`,
+        code: gov.errorCode,
+        task,
+      });
+    }
+    const activeExtraParams = gov.effectiveParams;
     const effectiveCategory: CapabilityCategory =
       modelCfg?.type === '生图模型' || capPrefix === 'img'
         ? 'img'
@@ -2556,7 +2647,8 @@ async function startServer() {
       guardrailMs: inGuard.guardrailMs + outGuard.guardrailMs,
       guardrailStatus,
       guardrailHits: allHits,
-      requestPayload: { appType, appId, capabilityId, userInput: inGuard.sanitizedText, promptPreview },
+      enforcedLockedParams: gov.enforcedLockedParams.length > 0 ? gov.enforcedLockedParams : undefined,
+      requestPayload: { appType, appId, capabilityId, userInput: inGuard.sanitizedText, promptPreview, effectiveParams: activeExtraParams },
       responsePayload: { task_id: taskId, model: resolved.modelId, output: outGuard.sanitizedText },
     };
 
@@ -2573,6 +2665,7 @@ async function startServer() {
       inputSummary: inGuard.sanitizedText.slice(0, 80),
       outputSummary: outGuard.sanitizedText.slice(0, 140),
       modelId: resolved.modelId,
+      modelSnapshot: gov.modelSnapshot,
       estimatedTokens: totalTokens,
       estimatedCredits: credits,
       trace,
@@ -2602,7 +2695,9 @@ async function startServer() {
         owned_by: m.provider,
         alias: m.alias,
         type: m.type,
+        is_open_source: m.isOpenSource,
         max_context: m.maxContext,
+        governance: buildModelGovernanceMetadata(m),
       }));
     return res.json({ object: 'list', business_line: auth.biz.name, data });
   });
@@ -2666,18 +2761,69 @@ async function startServer() {
       });
     }
 
+    const explicitChatOverrides: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(req.body || {})) {
+      if (!['model', 'messages', 'tools', 'tool_choice', 'user'].includes(k) && v !== undefined) {
+        explicitChatOverrides[k] = v;
+      }
+    }
+    const chatGov = resolveEffectiveRuntimeGovernance({
+      model: modelCfg,
+      requestOverrides: explicitChatOverrides,
+      requestedFeatures: {
+        functionCalling: Array.isArray(req.body?.tools) && req.body.tools.length > 0 ? true : undefined,
+        structuredOutputs:
+          req.body?.response_format && typeof req.body.response_format === 'object' ? true : undefined,
+      },
+      capturedAt: formatServerTime(),
+    });
+    if (!chatGov.ok) {
+      await appendTaskAndPersist({
+        id: taskId,
+        createTime: formatServerTime(),
+        appType: 'chat',
+        appId: `model:${modelId}`,
+        appName: `模型网关 · ${modelCfg.alias}`,
+        businessLine: auth.biz.name,
+        status: 'failed',
+        errorCode: chatGov.errorCode,
+        errorMessage: `${chatGov.message} ${chatGov.remediationHint}`,
+        durationMs: 8,
+        inputSummary: inGuard.sanitizedText.slice(0, 80),
+        modelId,
+        modelSnapshot: chatGov.modelSnapshot,
+        estimatedTokens: 0,
+        estimatedCredits: 0,
+      });
+      return res.status(chatGov.httpStatus).json({
+        error: { code: chatGov.errorCode, message: chatGov.message, hint: chatGov.remediationHint },
+        request_id: requestId,
+        task_id: taskId,
+      });
+    }
+
     const sanitizedMessages = messages.map((m: { role: string; content: unknown }, idx: number) => ({
       role: String(m.role || 'user'),
       content: idx === messages.length - 1 ? inGuard.sanitizedText : String(m.content || ''),
     }));
+
+    const effTemp =
+      typeof chatGov.effectiveParams.temperature === 'number'
+        ? chatGov.effectiveParams.temperature
+        : temperature;
+    const effMaxTokens =
+      typeof chatGov.effectiveParams.max_tokens === 'number'
+        ? chatGov.effectiveParams.max_tokens
+        : maxTokens;
 
     const upstream = await invokeRealUpstreamChat({
       proxyUrl: resolved.proxyUrl,
       apiKey: resolved.apiKey,
       modelId,
       messages: sanitizedMessages,
-      temperature,
-      maxTokens,
+      temperature: effTemp,
+      maxTokens: effMaxTokens,
+      extraParams: chatGov.effectiveParams,
       isRegisteredSelfHosted: resolved.isRegisteredSelfHosted,
     });
 
@@ -2755,6 +2901,7 @@ async function startServer() {
       inputSummary: inGuard.sanitizedText.slice(0, 80),
       outputSummary: outGuard.sanitizedText.slice(0, 140),
       modelId,
+      modelSnapshot: chatGov.modelSnapshot,
       estimatedTokens: totalTokens,
       estimatedCredits: Number(((totalTokens / 1000) * 1.1).toFixed(3)),
       trace: {
@@ -2774,6 +2921,7 @@ async function startServer() {
         guardrailMs: inGuard.guardrailMs + outGuard.guardrailMs,
         guardrailStatus,
         guardrailHits: allHits,
+        enforcedLockedParams: chatGov.enforcedLockedParams.length > 0 ? chatGov.enforcedLockedParams : undefined,
         requestPayload: req.body,
         responsePayload: responseBody,
       },
@@ -2852,16 +3000,55 @@ async function startServer() {
     const renderedPrompt = renderTemplate(targetApp.config?.promptTemplate || '', variables, inGuard.sanitizedText);
 
     const modelCfg = dbCache.models.find((m) => m.id === resolved.modelId);
-    const activeExtraParams = buildActiveHyperparamPayload(modelCfg, {
-      temperature: req.body?.temperature ?? targetApp.config?.temperature,
-      max_tokens: req.body?.max_tokens ?? targetApp.config?.maxTokens,
+    const appOverrides: Record<string, unknown> = {
+      temperature: targetApp.config?.temperature,
+      max_tokens: targetApp.config?.maxTokens,
       top_p: targetApp.config?.topP,
       size: targetApp.config?.imageSize,
       watermark: targetApp.config?.watermark,
       voice: targetApp.config?.voice,
       duration: targetApp.config?.videoDuration ? String(targetApp.config.videoDuration) : undefined,
       fps: targetApp.config?.videoFps ? String(targetApp.config.videoFps) : undefined,
+      ...(targetApp.config?.extraParams || {}),
+    };
+    const explicitInvokeOverrides: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(req.body || {})) {
+      if (!['input', 'user_input', 'prompt', 'variables', 'business_fields'].includes(k) && v !== undefined) {
+        explicitInvokeOverrides[k] = v;
+      }
+    }
+    const invokeGov = resolveEffectiveRuntimeGovernance({
+      model: modelCfg,
+      capability: capObj,
+      appOverrides,
+      requestOverrides: explicitInvokeOverrides,
+      capturedAt: formatServerTime(),
     });
+    if (!invokeGov.ok) {
+      await appendTaskAndPersist({
+        id: taskId,
+        createTime: formatServerTime(),
+        appType: 'simple',
+        appId,
+        appName: targetApp.name,
+        businessLine: auth.biz.name,
+        status: 'failed',
+        errorCode: invokeGov.errorCode,
+        errorMessage: `${invokeGov.message} ${invokeGov.remediationHint}`,
+        durationMs: 8,
+        inputSummary: inGuard.sanitizedText.slice(0, 80),
+        modelId: resolved.modelId,
+        modelSnapshot: invokeGov.modelSnapshot,
+        estimatedTokens: 0,
+        estimatedCredits: 0,
+      });
+      return res.status(invokeGov.httpStatus).json({
+        error: { code: invokeGov.errorCode, message: invokeGov.message, hint: invokeGov.remediationHint },
+        request_id: requestId,
+        task_id: taskId,
+      });
+    }
+    const activeExtraParams = invokeGov.effectiveParams;
 
     const effectiveCategory: CapabilityCategory =
       modelCfg?.type === '生图模型' || category === 'img'

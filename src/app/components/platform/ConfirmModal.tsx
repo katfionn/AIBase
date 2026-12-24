@@ -1,4 +1,5 @@
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
+import { OgCloseButton } from '../obsidian/OgCloseButton';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -26,51 +27,46 @@ export function ConfirmModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onCancel} />
-      <div className="relative bg-white w-full max-w-[440px] rounded-xl border border-slate-200 shadow-xl overflow-hidden animate-in zoom-in-95">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" data-og-immersive="true">
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onCancel} />
+      <div className="relative og-popover w-full max-w-[440px] overflow-hidden animate-in zoom-in-95">
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                danger ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'
+                danger
+                  ? 'bg-red-500/15 text-red-400 border border-red-400/25'
+                  : 'bg-blue-500/15 text-blue-400 border border-blue-400/25'
               }`}
             >
               <AlertTriangle size={16} />
             </div>
-            <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+            <h3 className="text-sm font-semibold text-[#e6e9f2]">{title}</h3>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="p-1 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100 transition-colors"
-            aria-label="关闭弹窗"
-          >
-            <X size={16} />
-          </button>
+          <OgCloseButton onClick={onCancel} ariaLabel="关闭弹窗" />
         </div>
 
         <div className="px-5 py-4 space-y-2.5">
-          <p className="text-sm text-slate-600 leading-relaxed">{description}</p>
+          <p className="text-sm text-[#cbd5e1] leading-relaxed">{description}</p>
           {note && (
-            <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+            <p className="text-xs text-[#a6abba] bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2">
               {note}
             </p>
           )}
         </div>
 
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+        <div className="px-5 py-3.5 bg-white/[0.03] border-t border-white/10 flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            className="px-4 py-2 text-xs font-medium text-[#cbd5e1] bg-white/[0.05] border border-white/15 rounded-lg hover:bg-white/[0.1] transition-colors whitespace-nowrap cursor-pointer"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 text-xs font-medium text-white rounded-lg transition-colors whitespace-nowrap ${
+            className={`px-4 py-2 text-xs font-medium text-white rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
               danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
             }`}
           >

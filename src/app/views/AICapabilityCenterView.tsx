@@ -12,6 +12,11 @@ import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { GroupedModelSelect } from '../components/models/GroupedModelSelect';
 import { ProviderIcon } from '../components/models/ProviderIcon';
 import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
+import {
+  getCapabilityParamGovernanceState,
+  getParamDisplayLabel,
+  listModelDownstreamHyperparams,
+} from '../utils/modelGovernance';
 
 const CATEGORY_META: Record<
   CapabilityCategory,
@@ -72,6 +77,8 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
     baseModel: '',
     provider: '',
     enabledParams: requiredKeys,
+    paramOverrides: {} as NonNullable<AICapability['paramOverrides']>,
+    invalidatedNotices: [] as NonNullable<AICapability['invalidatedNotices']>,
     createTime: '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -120,6 +127,8 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
       baseModel: '',
       provider: '',
       enabledParams: [...requiredKeys],
+      paramOverrides: {},
+      invalidatedNotices: [],
       createTime: '',
     });
     setErrors({});
@@ -134,6 +143,8 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
       baseModel: record.baseModel,
       provider: record.provider,
       enabledParams: Array.from(new Set([...record.enabledParams, ...requiredKeys])),
+      paramOverrides: { ...(record.paramOverrides || {}) },
+      invalidatedNotices: [...(record.invalidatedNotices || [])],
       createTime: record.createTime,
     });
     setErrors({});
@@ -166,25 +177,53 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
 
   const toggleParam = (paramKey: string, isRequired?: boolean) => {
     if (isRequired) return;
+    const gov = getCapabilityParamGovernanceState(
+      selectedModelObj || undefined,
+      {
+        id: formData.id,
+        name: formData.name,
+        category,
+        baseModel: formData.baseModel,
+        provider: formData.provider,
+        enabledParams: formData.enabledParams,
+        paramOverrides: formData.paramOverrides,
+        createTime: formData.createTime,
+        updateTime: formData.createTime,
+      },
+      paramKey
+    );
+    if (gov.status === 'locked' || gov.status === 'hidden') return;
     setFormData((prev) => {
       const isCurrentlyOn = prev.enabledParams.includes(paramKey);
       const nextSet = new Set(prev.enabledParams);
+      const nextOverrides = { ...prev.paramOverrides };
       if (isCurrentlyOn) {
         // 关闭自身及全部非必传子节点
         nextSet.delete(paramKey);
+        delete nextOverrides[paramKey];
         const descendants = collectDescendantKeys(paramTree, paramKey);
         for (const dk of descendants) {
-          if (!requiredKeys.includes(dk)) nextSet.delete(dk);
+          if (!requiredKeys.includes(dk)) {
+            nextSet.delete(dk);
+            delete nextOverrides[dk];
+          }
         }
       } else {
-        // 开启自身及全部祖先父节点 (例如 a.b.c -> 开启 a, a.b, a.b.c)
+        // 开启自身及全部祖先父节点，并按当前模型默认值初始化（规则 5 / 场景二）
         const parts = paramKey.split('.');
         for (let i = 1; i <= parts.length; i += 1) {
           nextSet.add(parts.slice(0, i).join('.'));
         }
+        if (gov.modelDefaultValue !== undefined && gov.modelDefaultValue !== null) {
+          nextOverrides[paramKey] = {
+            value: gov.modelDefaultValue as string | number | boolean | string[],
+            updatedAt: new Date().toISOString(),
+            syncedModelVersion: gov.modelItem?.valueVersion ?? 1,
+          };
+        }
       }
       for (const rk of requiredKeys) nextSet.add(rk);
-      return { ...prev, enabledParams: Array.from(nextSet) };
+      return { ...prev, enabledParams: Array.from(nextSet), paramOverrides: nextOverrides };
     });
   };
 
@@ -209,6 +248,12 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
       return;
     }
 
+    const hadInvalidated = formData.invalidatedNotices.length > 0;
+    const invalidatedSummary = formData.invalidatedNotices
+      .map((n) => `「${n.label}」`)
+      .slice(0, 3)
+      .join('、');
+
     upsertCapability({
       id: cleanId,
       name: formData.name.trim(),
@@ -216,9 +261,15 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
       baseModel: formData.baseModel,
       provider: formData.provider,
       enabledParams: Array.from(new Set([...formData.enabledParams, ...requiredKeys])),
+      paramOverrides: formData.paramOverrides,
+      invalidatedNotices: [],
       createTime: isEditing ? formData.createTime : undefined,
     });
-    toast.success(isEditing ? '能力配置已更新' : '已新增 AI 能力');
+    if (hadInvalidated) {
+      toast.success(`${invalidatedSummary}等参数已失效并清理，能力配置已更新`);
+    } else {
+      toast.success(isEditing ? '能力配置已更新' : '已新增 AI 能力');
+    }
     setIsDrawerOpen(false);
   };
 
@@ -229,14 +280,65 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
     );
   };
 
+  const draftCapForGov = useMemo<AICapability>(
+    () => ({
+      id: formData.id,
+      name: formData.name,
+      category,
+      baseModel: formData.baseModel,
+      provider: formData.provider,
+      enabledParams: formData.enabledParams,
+      paramOverrides: formData.paramOverrides,
+      createTime: formData.createTime,
+      updateTime: formData.createTime,
+    }),
+    [formData, category]
+  );
+
+  const staticTreeKeys = useMemo(() => {
+    const set = new Set<string>();
+    const walk = (list: CapabilityParamNode[]) => {
+      for (const n of list) {
+        set.add(n.key);
+        if (n.children) walk(n.children);
+      }
+    };
+    walk(paramTree);
+    return set;
+  }, [paramTree]);
+
+  const extraModelHyperparams = useMemo(() => {
+    if (!selectedModelObj) return [];
+    return listModelDownstreamHyperparams(selectedModelObj, draftCapForGov).filter(
+      (hp) => hp.status !== 'hidden' && !staticTreeKeys.has(hp.key)
+    );
+  }, [selectedModelObj, draftCapForGov, staticTreeKeys]);
+
   const renderParamTree = (nodes: CapabilityParamNode[], depth = 0): React.ReactNode => {
     return nodes.map((node) => {
+      const gov = getCapabilityParamGovernanceState(
+        selectedModelObj || undefined,
+        draftCapForGov,
+        node.key
+      );
+      if (!node.required && gov.status === 'hidden') {
+        return null;
+      }
+      const isLockedByModel = !node.required && gov.status === 'locked';
       const checked = formData.enabledParams.includes(node.key) || !!node.required;
       const shortKey = node.key.split('.').pop() || node.key;
+      const displayVal =
+        gov.effectiveValue !== undefined
+          ? Array.isArray(gov.effectiveValue)
+            ? gov.effectiveValue.join(', ')
+            : String(gov.effectiveValue)
+          : '';
       return (
         <div key={node.key}>
           <div
-            className="flex items-center justify-between py-2.5 border-b border-slate-100 hover:bg-slate-50/80 transition-colors"
+            className={`flex items-center justify-between py-2.5 border-b border-slate-100 transition-colors ${
+              isLockedByModel ? 'bg-amber-50/35' : 'hover:bg-slate-50/80'
+            }`}
             style={{ paddingLeft: `${depth * 24 + 14}px`, paddingRight: '14px' }}
           >
             <div className="min-w-0 pr-3">
@@ -250,26 +352,42 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
                     <Lock size={10} /> 必传锁定
                   </span>
                 )}
+                {isLockedByModel && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-800 font-medium inline-flex items-center gap-1">
+                    <Lock size={10} /> 模型锁定 · {displayVal}
+                  </span>
+                )}
+                {!node.required && !isLockedByModel && checked && displayVal !== '' && (
+                  <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px]">
+                    默认 {displayVal}
+                  </span>
+                )}
               </div>
               {node.description && <p className="text-[11px] text-slate-400 mt-0.5">{node.description}</p>}
             </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={checked}
-              disabled={node.required}
-              onClick={() => toggleParam(node.key, node.required)}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0 ${
-                checked ? 'bg-blue-600' : 'bg-slate-300'
-              } ${node.required ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                  checked ? 'translate-x-[18px]' : 'translate-x-1'
-                }`}
-              />
-            </button>
+            {isLockedByModel ? (
+              <span className="text-[11px] text-amber-700 font-medium shrink-0 inline-flex items-center gap-1">
+                <Lock size={12} /> 只读
+              </span>
+            ) : (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                disabled={node.required}
+                onClick={() => toggleParam(node.key, node.required)}
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0 ${
+                  checked ? 'bg-blue-600' : 'bg-slate-300'
+                } ${node.required ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                    checked ? 'translate-x-[18px]' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            )}
           </div>
           {node.children && renderParamTree(node.children, depth + 1)}
         </div>
@@ -380,7 +498,17 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
                 </td>
                 <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap">{row.provider}</td>
                 <td className="px-5 py-3.5 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                  {row.enabledParams.length} 项
+                  <div className="inline-flex items-center gap-1.5">
+                    <span>{row.enabledParams.length} 项</span>
+                    {row.invalidatedNotices && row.invalidatedNotices.length > 0 && (
+                      <span
+                        title={row.invalidatedNotices.map((n) => `「${n.label}」已失效`).join('、')}
+                        className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-sans"
+                      >
+                        参数已变更
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="px-5 py-3.5 font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap">
                   {row.createTime}
@@ -545,7 +673,74 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
                         已开放 <span className="font-semibold text-blue-600">{formData.enabledParams.length}</span> 项
                       </span>
                     </div>
-                    <div className="max-h-[340px] overflow-y-auto bg-white">{renderParamTree(paramTree)}</div>
+                    {formData.invalidatedNotices.length > 0 && (
+                      <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200/70 flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800">
+                        {formData.invalidatedNotices.map((n) => (
+                          <span
+                            key={`${n.kind}_${n.key}`}
+                            className="px-1.5 py-0.5 rounded bg-white border border-amber-200 font-medium"
+                          >
+                            「{n.label}」已失效
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="max-h-[340px] overflow-y-auto bg-white">
+                      {renderParamTree(paramTree)}
+                      {extraModelHyperparams.map((hp) => {
+                        const isLocked = hp.status === 'locked';
+                        const checked = formData.enabledParams.includes(hp.key);
+                        const valPreview = Array.isArray(hp.effectiveValue)
+                          ? hp.effectiveValue.join(', ')
+                          : String(hp.effectiveValue ?? '');
+                        return (
+                          <div
+                            key={hp.key}
+                            className={`flex items-center justify-between py-2.5 px-3.5 border-b border-slate-100 ${
+                              isLocked ? 'bg-amber-50/35' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <div className="min-w-0 pr-3">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono text-xs font-semibold text-slate-900">{hp.key}</span>
+                                <span className="text-xs text-slate-600">{getParamDisplayLabel(hp.key)}</span>
+                                <span className="font-mono text-[11px] text-slate-400">{hp.modelItem?.valueType || 'string'}</span>
+                                {isLocked ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-800 font-medium inline-flex items-center gap-1">
+                                    <Lock size={10} /> 模型锁定 · {valPreview}
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px]">
+                                    模型默认 {valPreview}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {isLocked ? (
+                              <span className="text-[11px] text-amber-700 font-medium shrink-0 inline-flex items-center gap-1">
+                                <Lock size={12} /> 只读
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={checked}
+                                onClick={() => toggleParam(hp.key, false)}
+                                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0 cursor-pointer ${
+                                  checked ? 'bg-blue-600' : 'bg-slate-300'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                                    checked ? 'translate-x-[18px]' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>

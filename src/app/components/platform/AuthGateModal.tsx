@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Layers, Mail, Lock, ArrowRight, CheckCircle2, ShieldCheck, User, ExternalLink } from 'lucide-react';
+import { Mail, Lock, ArrowRight, CheckCircle2, ShieldCheck, User, ExternalLink } from 'lucide-react';
 import { usePlatform } from '../../store/platformStore';
 import {
   checkEmailAccount,
@@ -7,6 +7,9 @@ import {
   loginWithPassword,
   setupUserPassword,
 } from '../../services/dataAdapter';
+import { AIBaseLogo } from './AIBaseLogo';
+import { OgRaytraceBackdrop } from '../obsidian/OgRaytraceBackdrop';
+import { loadUiPreferences } from '../../utils/uiPreferences';
 
 interface AuthGateModalProps {
   onSuccess: () => void;
@@ -154,17 +157,18 @@ export function AuthGateModal({ onSuccess }: AuthGateModalProps) {
     setStep('email');
   };
 
+  const perfMode = loadUiPreferences().perfMode;
+
   return (
-    <div className="min-h-screen w-full bg-[#F7F8FA] flex items-center justify-center p-6">
-      <div className="w-full max-w-[440px] bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-7 pt-7 pb-5 border-b border-slate-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-              <Layers size={18} />
-            </div>
+    <div className="og-admin-root relative min-h-screen w-full bg-[#060913] flex items-center justify-center p-6 overflow-hidden">
+      <OgRaytraceBackdrop perfMode={perfMode} />
+      <div className="relative z-10 w-full max-w-[440px] og-popover overflow-hidden">
+        <div className="px-7 pt-7 pb-5 border-b border-white/10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AIBaseLogo size={38} className="rounded-xl shadow-[0_6px_18px_rgba(56,189,248,0.22)]" />
             <div>
-              <h1 className="text-base font-bold text-slate-900 tracking-tight">AIbase</h1>
-              <p className="text-xs text-slate-500">
+              <h1 className="text-base font-bold text-[#e6e9f2] tracking-tight">AIbase</h1>
+              <p className="text-xs text-[#a6abba]">
                 {runtimeMode === 'production' ? 'AI 能力统筹平台 · 生产控制台' : 'AI 能力统筹平台 · 本地演示版'}
               </p>
             </div>

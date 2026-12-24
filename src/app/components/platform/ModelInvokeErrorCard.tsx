@@ -10,6 +10,10 @@ export interface InvokeErrorState {
 
 function getActionableHint(errorCode?: string): string {
   switch (errorCode) {
+    case 'ERR_MODEL_CAPABILITY_DISABLED':
+      return '该底模对应的能力项已在「模型管理 → 模型配置」中关闭，请前往重新开启该能力或移除依赖后重试。';
+    case 'ERR_MODEL_PARAM_DISABLED':
+      return '请求显式传入了已被模型配置禁用或删除的超参数，请移除该参数或在「模型管理 → 模型配置」重新启用。';
     case 'ERR_MISSING_CHANNEL_SECRET':
       return '请前往「模型管理 → 供应商渠道」检查该模型绑定的启用渠道是否已填写并保存有效的 API Key，保存后重试。';
     case 'ERR_NO_CHANNEL':

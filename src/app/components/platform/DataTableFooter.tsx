@@ -22,12 +22,19 @@ export function DataTableFooter({
   const start = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const end = Math.min(total, safePage * pageSize);
 
+  const visiblePages: number[] = [];
+  const startP = Math.max(1, safePage - 2);
+  const endP = Math.min(totalPages, startP + 4);
+  for (let p = startP; p <= endP; p += 1) {
+    visiblePages.push(p);
+  }
+
   return (
-    <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 shrink-0">
+    <div className="og-pagination px-5 py-3 border-t border-white/[0.08] bg-white/[0.02] text-xs text-[#a6abba] shrink-0">
       <div className="tabular-nums">
-        共 <span className="font-semibold text-slate-800">{total}</span> 条记录
+        共 <span className="font-semibold text-[#e6e9f2]">{total}</span> 条记录
         {total > 0 && (
-          <span className="ml-2 text-slate-400">
+          <span className="ml-2 text-[#767d8e]">
             · 显示第 {start}–{end} 条
           </span>
         )}
@@ -35,7 +42,7 @@ export function DataTableFooter({
 
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-1.5">
-          <span className="text-slate-500">每页</span>
+          <span className="text-[#767d8e]">每页</span>
           <select
             aria-label="每页条数"
             value={pageSize}
@@ -43,7 +50,7 @@ export function DataTableFooter({
               onPageSizeChange(Number(e.target.value));
               onPageChange(1);
             }}
-            className="h-8 px-2 border border-slate-200 rounded-md bg-white text-slate-700 text-xs tabular-nums focus:outline-none focus:border-blue-600"
+            className="h-7 px-2 border border-white/15 rounded-md text-xs tabular-nums focus:outline-none"
           >
             {PAGE_SIZE_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -58,19 +65,26 @@ export function DataTableFooter({
             type="button"
             disabled={safePage <= 1}
             onClick={() => onPageChange(safePage - 1)}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="og-pagination-btn"
             aria-label="上一页"
           >
             <ChevronLeft size={14} />
           </button>
-          <span className="px-2.5 text-slate-700 font-medium tabular-nums">
-            {safePage} / {totalPages}
-          </span>
+          {visiblePages.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPageChange(p)}
+              className={`og-pagination-btn tabular-nums ${p === safePage ? 'is-active' : ''}`}
+            >
+              {p}
+            </button>
+          ))}
           <button
             type="button"
             disabled={safePage >= totalPages}
             onClick={() => onPageChange(safePage + 1)}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="og-pagination-btn"
             aria-label="下一页"
           >
             <ChevronRight size={14} />

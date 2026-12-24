@@ -42,7 +42,10 @@ import {
   persistDatabase,
   resetDatabase,
   submitEvaluationHumanReview,
+  updateUserProfileApi,
+  changeUserPasswordApi,
 } from '../services/dataAdapter';
+import { applyModelGovernanceCascade } from '../utils/modelGovernance';
 import {
   getLocalDirStatus,
   pickLocalDataDirectory,
@@ -81,6 +84,8 @@ interface PlatformContextValue {
   unbindLocalDir: () => Promise<void>;
   syncNowToLocalDir: () => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
+  updateCurrentUserProfile: (patch: { name: string; avatarUrl?: string }) => Promise<UserAccount>;
+  changeCurrentUserPassword: (oldPassword: string, newPassword: string) => Promise<void>;
   updateDb: (updater: (prev: PlatformDatabase) => PlatformDatabase) => void;
   // 便捷实体操作（保持跨模块数据闭环）
   inviteUser: (email: string, name: string, department: string, role: UserAccount['role']) => void;
@@ -89,6 +94,7 @@ interface PlatformContextValue {
   upsertNotification: (channel: Omit<NotificationChannel, 'id' | 'createdAt'> & { id?: number }) => NotificationChannel;
   deleteNotification: (id: number) => void;
   upsertModel: (model: ModelConfig) => void;
+  upsertModelsBatch: (models: ModelConfig[]) => void;
   toggleModelEnabled: (modelId: string) => void;
   deleteModel: (modelId: string) => void;
   upsertChannel: (channel: Omit<ModelProviderChannel, 'id'> & { id?: number }) => void;
@@ -501,14 +507,50 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [updateDb]
   );
 
+  const updateCurrentUserProfile = useCallback(
+    async (patch: { name: string; avatarUrl?: string }): Promise<UserAccount> => {
+      if (!currentUser) throw new Error('当前未登录');
+      const updated = await updateUserProfileApi(runtimeMode, currentUser, patch);
+      setCurrentUser(updated);
+      updateDb((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === updated.id ? { ...u, name: updated.name, avatarUrl: updated.avatarUrl } : u)),
+      }));
+      return updated;
+    },
+    [currentUser, runtimeMode, updateDb]
+  );
+
+  const changeCurrentUserPassword = useCallback(
+    async (oldPassword: string, newPassword: string): Promise<void> => {
+      if (!currentUser) throw new Error('当前未登录');
+      await changeUserPasswordApi(runtimeMode, currentUser, oldPassword, newPassword);
+    },
+    [currentUser, runtimeMode]
+  );
+
   const upsertModel = useCallback(
     (model: ModelConfig) => {
       updateDb((prev) => {
-        const exists = prev.models.some((m) => m.id === model.id);
-        return {
-          ...prev,
-          models: exists ? prev.models.map((m) => (m.id === model.id ? model : m)) : [model, ...prev.models],
-        };
+        const prevModel = prev.models.find((m) => m.id === model.id);
+        const { nextDb } = applyModelGovernanceCascade(prev, prevModel, model, formatDateTime());
+        return nextDb;
+      });
+    },
+    [updateDb]
+  );
+
+  const upsertModelsBatch = useCallback(
+    (models: ModelConfig[]) => {
+      if (models.length === 0) return;
+      updateDb((prev) => {
+        let current = prev;
+        const nowStr = formatDateTime();
+        for (const model of models) {
+          const prevModel = current.models.find((m) => m.id === model.id);
+          current = applyModelGovernanceCascade(current, prevModel, model, nowStr).nextDb;
+        }
+        return current;
       });
     },
     [updateDb]
@@ -2014,6 +2056,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       unbindLocalDir,
       syncNowToLocalDir,
       logout,
+      updateCurrentUserProfile,
+      changeCurrentUserPassword,
       updateDb,
       inviteUser,
       toggleUserStatus,
@@ -2021,6 +2065,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       upsertNotification,
       deleteNotification,
       upsertModel,
+      upsertModelsBatch,
       toggleModelEnabled,
       deleteModel,
       upsertChannel,
@@ -2114,6 +2159,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       unbindLocalDir,
       syncNowToLocalDir,
       logout,
+      updateCurrentUserProfile,
+      changeCurrentUserPassword,
       updateDb,
       inviteUser,
       toggleUserStatus,
@@ -2121,6 +2168,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       upsertNotification,
       deleteNotification,
       upsertModel,
+      upsertModelsBatch,
       toggleModelEnabled,
       deleteModel,
       upsertChannel,

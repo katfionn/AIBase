@@ -673,6 +673,45 @@ export function TaskManagementView() {
                     </div>
                   </div>
 
+                  {detailTask.modelSnapshot && (
+                    <div className="border border-[#E5E7EB] bg-[#F9FAFB] rounded-lg p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-semibold text-[#111827]">
+                          调用时刻模型快照 · <span className="font-mono">{detailTask.modelSnapshot.id}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-medium">
+                          历史快照 · 不可变
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#4B5563]">
+                        <span>别名：{detailTask.modelSnapshot.alias}</span>
+                        <span>厂商：{detailTask.modelSnapshot.provider}</span>
+                        <span>{detailTask.modelSnapshot.isOpenSource ? '开源模型' : '闭源模型'}</span>
+                        <span className="font-mono">记录时间：{detailTask.modelSnapshot.capturedAt}</span>
+                      </div>
+                      {Object.keys(detailTask.modelSnapshot.activeHyperparams || {}).length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {Object.entries(detailTask.modelSnapshot.activeHyperparams || {}).map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="px-2 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[10px] text-[#374151]"
+                            >
+                              {k}={typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {detailTask.trace?.enforcedLockedParams && detailTask.trace.enforcedLockedParams.length > 0 && (
+                        <div className="text-[11px] text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded px-2.5 py-1.5">
+                          运行时已强制生效的模型锁定参数：
+                          <span className="font-mono ml-1">
+                            {detailTask.trace.enforcedLockedParams.join(', ')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {detailTask.retriedFromTaskId && (
                     <div className="flex items-center gap-1.5 text-[#2563EB] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md px-3 py-2">
                       <ArrowUpRight className="w-3.5 h-3.5" />

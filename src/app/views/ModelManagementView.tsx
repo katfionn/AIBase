@@ -43,6 +43,12 @@ import {
   type DiscoveredRemoteModelMetadata,
   type MetadataSyncConflict,
 } from '../utils/modelConfigRegistry';
+import {
+  analyzeFixedDownstreamImpact,
+  applyModelGovernanceCascade,
+  enforceIntrinsicModalityConstraints,
+  type ModelGovernanceImpact,
+} from '../utils/modelGovernance';
 import { ProviderIcon } from '../components/models/ProviderIcon';
 import { ModelHyperparamEditor } from '../components/models/ModelHyperparamEditor';
 import { ModelMetadataSyncModal } from '../components/models/ModelMetadataSyncModal';
@@ -179,6 +185,12 @@ export function ModelManagementView() {
 
   // 渠道批量拉取模型信息弹窗
   const [syncModalChannel, setSyncModalChannel] = useState<ModelProviderChannel | null>(null);
+
+  // 保存模型变更前的下级固定引用影响二次确认
+  const [pendingModelImpact, setPendingModelImpact] = useState<{
+    candidate: ModelConfig;
+    impact: ModelGovernanceImpact;
+  } | null>(null);
 
   // 渠道编辑抽屉
   const [channelDrawerOpen, setChannelDrawerOpen] = useState(false);
@@ -323,32 +335,46 @@ export function ModelManagementView() {
   };
 
   const toggleInputModality = (mod: ModelInputModality) => {
+    const caps = modelForm.capabilities || inferDefaultCapabilities(modelForm);
+    const nextInputs = caps.inputModalities.includes(mod)
+      ? caps.inputModalities.filter((x) => x !== mod)
+      : [...caps.inputModalities, mod];
+    const check = enforceIntrinsicModalityConstraints(modelForm.type, nextInputs, caps.outputModalities);
+    if (!check.ok) {
+      toast.error(check.error || '模型至少需保留一项输入模态，不可全部取消');
+      return;
+    }
     setModelForm((prev) => {
-      const caps = prev.capabilities || inferDefaultCapabilities(prev);
-      const exists = caps.inputModalities.includes(mod);
-      const nextInputs = exists
-        ? caps.inputModalities.filter((x) => x !== mod)
-        : [...caps.inputModalities, mod];
-      const safeInputs: ModelInputModality[] = nextInputs.length > 0 ? nextInputs : ['text'];
+      const prevCaps = prev.capabilities || inferDefaultCapabilities(prev);
       return {
         ...prev,
-        supportsVision: safeInputs.includes('image'),
-        capabilities: { ...caps, inputModalities: safeInputs },
+        supportsVision: check.inputs.includes('image'),
+        capabilities: {
+          ...prevCaps,
+          inputModalities: check.inputs,
+        },
       };
     });
   };
 
   const toggleOutputModality = (mod: ModelOutputModality) => {
+    const caps = modelForm.capabilities || inferDefaultCapabilities(modelForm);
+    const nextOutputs = caps.outputModalities.includes(mod)
+      ? caps.outputModalities.filter((x) => x !== mod)
+      : [...caps.outputModalities, mod];
+    const check = enforceIntrinsicModalityConstraints(modelForm.type, caps.inputModalities, nextOutputs);
+    if (!check.ok) {
+      toast.error(check.error || '模型至少需保留一项输出模态，不可全部取消');
+      return;
+    }
     setModelForm((prev) => {
-      const caps = prev.capabilities || inferDefaultCapabilities(prev);
-      const exists = caps.outputModalities.includes(mod);
-      const nextOutputs = exists
-        ? caps.outputModalities.filter((x) => x !== mod)
-        : [...caps.outputModalities, mod];
-      const safeOutputs: ModelOutputModality[] = nextOutputs.length > 0 ? nextOutputs : ['text'];
+      const prevCaps = prev.capabilities || inferDefaultCapabilities(prev);
       return {
         ...prev,
-        capabilities: { ...caps, outputModalities: safeOutputs },
+        capabilities: {
+          ...prevCaps,
+          outputModalities: check.outputs,
+        },
       };
     });
   };
@@ -466,25 +492,71 @@ export function ModelManagementView() {
       computedTags.push('向量化');
     }
 
-    upsertModel(
-      normalizeModelConfig({
-        ...modelForm,
-        id: modelForm.id.trim(),
-        alias: modelForm.alias.trim() || modelForm.id.trim(),
-        isOpenSource: Boolean(modelForm.isOpenSource),
-        maxResponseTokens: modelForm.type === '语言模型' ? modelForm.maxResponseTokens : 0,
-        maxTemperature: modelForm.type === '语言模型' ? modelForm.maxTemperature : 1.0,
-        supportsTools: modelForm.type === '语言模型' ? Boolean(caps.functionCalling) : false,
-        supportsVision: caps.inputModalities.includes('image'),
-        supportsJsonMode: modelForm.type === '语言模型' ? Boolean(caps.structuredOutputs) : false,
-        capabilities: caps,
-        hyperparametersEnabled: modelForm.hyperparametersEnabled !== false,
-        hyperparameters: cleanedHyperparams,
-        defaultSystemPrompt: modelForm.type === '语言模型' ? modelForm.defaultSystemPrompt : '',
-        tags: computedTags.length > 0 ? computedTags : modelForm.tags,
-      })
+    const modCheck = enforceIntrinsicModalityConstraints(
+      modelForm.type,
+      caps.inputModalities,
+      caps.outputModalities
     );
+    if (!modCheck.ok) {
+      toast.error(modCheck.error || '模型至少需保留一项输入与输出模态');
+      return;
+    }
+    const safeCaps: ModelCapabilities = {
+      ...caps,
+      inputModalities: modCheck.inputs,
+      outputModalities: modCheck.outputs,
+    };
+    const candidateModel = normalizeModelConfig({
+      ...modelForm,
+      id: modelForm.id.trim(),
+      alias: modelForm.alias.trim() || modelForm.id.trim(),
+      isOpenSource: Boolean(modelForm.isOpenSource),
+      maxResponseTokens: modelForm.type === '语言模型' ? modelForm.maxResponseTokens : 0,
+      maxTemperature: modelForm.type === '语言模型' ? modelForm.maxTemperature : 1.0,
+      supportsTools: modelForm.type === '语言模型' ? Boolean(safeCaps.functionCalling) : false,
+      supportsVision: safeCaps.inputModalities.includes('image'),
+      supportsJsonMode: modelForm.type === '语言模型' ? Boolean(safeCaps.structuredOutputs) : false,
+      capabilities: safeCaps,
+      hyperparametersEnabled: modelForm.hyperparametersEnabled !== false,
+      hyperparameters: cleanedHyperparams,
+      defaultSystemPrompt: modelForm.type === '语言模型' ? modelForm.defaultSystemPrompt : '',
+      tags: computedTags.length > 0 ? computedTags : modelForm.tags,
+    });
+
+    if (isEditingModel) {
+      const prevModel = db.models.find((m) => m.id === candidateModel.id);
+      if (prevModel) {
+        const impact = analyzeFixedDownstreamImpact(db, prevModel, candidateModel);
+        if (impact.needsConfirmation) {
+          setPendingModelImpact({ candidate: candidateModel, impact });
+          return;
+        }
+        upsertModel(candidateModel);
+        if (impact.fixedReferences.length > 0 && impact.valueChangedParams.length > 0) {
+          toast.success(
+            `模型配置已更新，默认值变更已实时同步至 ${impact.fixedReferences.length} 项下级配置`
+          );
+        } else {
+          toast.success('模型配置与调用超参数已更新');
+        }
+        setModelDrawerOpen(false);
+        return;
+      }
+    }
+
+    upsertModel(candidateModel);
     toast.success(isEditingModel ? '模型配置与调用超参数已更新' : '已新增模型配置');
+    setModelDrawerOpen(false);
+  };
+
+  const handleConfirmPendingModelImpact = () => {
+    if (!pendingModelImpact) return;
+    const { candidate, impact } = pendingModelImpact;
+    upsertModel(candidate);
+    toast.success(
+      `模型配置已更新，已实时同步至 ${impact.fixedReferences.length} 项下级固定引用（历史日志快照保持不变）`
+    );
+    setPendingModelImpact(null);
     setModelDrawerOpen(false);
   };
 
@@ -494,20 +566,29 @@ export function ModelManagementView() {
   ) => {
     if (!syncModalChannel) return;
     const channelId = syncModalChannel.id;
+    const nowStr = formatDateTime();
     updateDb((prev) => {
-      const modelMap = new Map(prev.models.map((m) => [m.id.toLowerCase(), m]));
+      let currentDb = prev;
       for (const sm of syncedModels) {
-        modelMap.set(sm.id.toLowerCase(), normalizeModelConfig(sm));
+        const prevModel = currentDb.models.find((m) => m.id.toLowerCase() === sm.id.toLowerCase());
+        const normalizedNext = normalizeModelConfig(sm);
+        if (prevModel) {
+          const cascaded = applyModelGovernanceCascade(currentDb, prevModel, normalizedNext, nowStr);
+          currentDb = cascaded.nextDb;
+        } else {
+          currentDb = {
+            ...currentDb,
+            models: [...currentDb.models, normalizedNext],
+          };
+        }
       }
-      const nextModels = Array.from(modelMap.values());
-      const nextChannels = prev.channels.map((ch) => {
+      const nextChannels = currentDb.channels.map((ch) => {
         if (ch.id !== channelId) return ch;
         const mergedIds = Array.from(new Set([...ch.models, ...bindNewModelIdsToChannel]));
         return { ...ch, models: mergedIds };
       });
       return {
-        ...prev,
-        models: nextModels,
+        ...currentDb,
         channels: nextChannels,
       };
     });
@@ -1807,12 +1888,84 @@ export function ModelManagementView() {
       {/* 渠道批量拉取模型基础信息弹窗 */}
       {syncModalChannel && (
         <ModelMetadataSyncModal
+          db={db}
           channel={syncModalChannel}
           existingModels={normalizedModels}
           runtimeMode={runtimeMode}
           onApplySyncedModels={handleApplyChannelBatchSync}
           onClose={() => setSyncModalChannel(null)}
         />
+      )}
+
+      {/* 模型配置变更影响下级固定引用二次确认弹窗 */}
+      {pendingModelImpact && (
+        <div className="fixed inset-0 z-[80] bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+              <h4 className="text-sm font-semibold text-slate-900">
+                本次修改将实时影响 {pendingModelImpact.impact.fixedReferences.length} 项下级配置
+              </h4>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-600 max-h-[65vh] overflow-y-auto">
+              <p className="leading-relaxed">
+                模型 <span className="font-mono font-semibold text-slate-900">{pendingModelImpact.candidate.id}</span> 的以下变更将实时同步至下级新旧固定引用；历史调用与日志快照保持不变：
+              </p>
+              <div className="border border-amber-200 rounded-lg bg-amber-50/40 p-3 space-y-1.5">
+                {pendingModelImpact.impact.disabledCapabilities.length > 0 && (
+                  <div className="text-red-700">
+                    停用能力：{pendingModelImpact.impact.disabledCapabilities.map((c) => c.label).join('、')}
+                  </div>
+                )}
+                {pendingModelImpact.impact.removedOrDisabledParams.length > 0 && (
+                  <div className="text-red-700">
+                    停用/删除超参：{pendingModelImpact.impact.removedOrDisabledParams.map((p) => p.label).join('、')}（将清理下级参数配置与历史值）
+                  </div>
+                )}
+                {pendingModelImpact.impact.lockedParams.length > 0 && (
+                  <div className="text-amber-800">
+                    锁定下游编辑：{pendingModelImpact.impact.lockedParams.map((p) => p.label).join('、')}（下游将转为只读并强制使用模型最新值）
+                  </div>
+                )}
+                {pendingModelImpact.impact.valueChangedParams.length > 0 && (
+                  <div className="text-blue-700">
+                    更新默认值：{pendingModelImpact.impact.valueChangedParams.map((p) => p.label).join('、')}（下级将立即同步为最新默认值）
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-slate-700">受影响的下级固定引用：</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pendingModelImpact.impact.fixedReferences.map((ref) => (
+                    <span
+                      key={`${ref.kind}_${ref.id}`}
+                      className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] text-slate-700"
+                    >
+                      {ref.kindLabel} · {ref.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingModelImpact(null)}
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
+              >
+                返回修改
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPendingModelImpact}
+                className="px-4 py-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                确认保存并同步
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 单模型同步冲突二次确认弹窗 */}

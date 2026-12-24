@@ -11,6 +11,7 @@ export interface UserAccount {
   id: string;
   email: string;
   name: string;
+  avatarUrl?: string;
   role: 'admin' | 'operator' | 'viewer';
   status: 'invited' | 'active' | 'disabled';
   hasPassword: boolean;
@@ -63,6 +64,14 @@ export interface ModelHyperparamItem {
   value: string | number | boolean | string[];
   valueType?: ModelHyperparamValueType;
   isCustom?: boolean;
+  /** 该超参数是否在模型侧启用（false 等同于禁用/不可用，默认 true） */
+  enabled?: boolean;
+  /** 是否允许下游（AI能力中心/应用/调用方）编辑或覆盖该参数（false 时下游只读锁定并强制按模型最新值生效，默认 true） */
+  allowDownstreamEdit?: boolean;
+  /** 模型侧该参数默认值的修订版本（每次在模型配置修改该参数值时递增，用于触发下游即时同步） */
+  valueVersion?: number;
+  /** 模型侧该参数默认值最近一次更新时间 */
+  valueUpdatedAt?: string;
 }
 
 export interface ModelMetadataSyncInfo {
@@ -124,6 +133,14 @@ export interface CapabilityParamNode {
   children?: CapabilityParamNode[];
 }
 
+export interface CapabilityInvalidatedNotice {
+  kind: 'capability' | 'param';
+  key: string;
+  label: string;
+  reason: string;
+  clearedAt: string;
+}
+
 export interface AICapability {
   id: string; // e.g. text/gpt-4o, img/seedream-3
   name: string;
@@ -131,6 +148,17 @@ export interface AICapability {
   baseModel: string;
   provider: string;
   enabledParams: string[];
+  /** 下游能力中心针对已开放可编辑参数的覆盖值与模型版本基线 */
+  paramOverrides?: Record<
+    string,
+    {
+      value: string | number | boolean | string[];
+      updatedAt: string;
+      syncedModelVersion?: number;
+    }
+  >;
+  /** 因上游模型关闭能力或删除/禁用超参数而自动清理的历史失效记录 */
+  invalidatedNotices?: CapabilityInvalidatedNotice[];
   createTime: string;
   updateTime: string;
 }
@@ -174,6 +202,12 @@ export interface SimpleAppConfig {
   videoResolution?: string;
   videoAspectRatio?: string;
   videoFps?: number;
+  /** 扩展参数覆盖值（与模型超参数 key 对齐） */
+  extraParams?: Record<string, string | number | boolean | string[]>;
+  /** 记录各参数最近一次对齐的模型 valueVersion */
+  paramVersions?: Record<string, number>;
+  /** 因模型侧禁用/删除参数而被自动清理的参数键（保存时提示用户并清空） */
+  invalidatedParams?: string[];
 }
 
 export interface SimpleApp {
@@ -257,6 +291,8 @@ export interface PipelineStage {
   outputKey: string;
   enableTranslation?: boolean;
   params: Record<string, any>;
+  paramVersions?: Record<string, number>;
+  invalidatedParams?: string[];
 }
 
 export interface PipelineApp {
@@ -286,6 +322,9 @@ export interface ChatApp {
   capabilityId: string;
   temperature: number;
   maxTokens: number;
+  topP?: number;
+  paramVersions?: Record<string, number>;
+  invalidatedParams?: string[];
   presetId: string;
   systemPrompt: string;
   inputFields?: AppInputField[];
@@ -318,6 +357,17 @@ export interface BusinessLine {
   businessFields: BusinessFieldMapping[];
 }
 
+export interface TaskModelSnapshot {
+  id: string;
+  alias: string;
+  provider: string;
+  type: ModelType;
+  isOpenSource?: boolean;
+  capabilities?: ModelCapabilities;
+  activeHyperparams?: Record<string, unknown>;
+  capturedAt: string;
+}
+
 export interface TaskTrace {
   requestId: string;
   endpoint: string;
@@ -337,6 +387,11 @@ export interface TaskTrace {
   guardrailStatus: 'passed' | 'masked' | 'warned' | 'blocked';
   guardrailHits: string[];
   ragHits?: Array<{ docTitle: string; score: number; snippet: string }>;
+  enforcedLockedParams?: Array<{
+    key: string;
+    modelValue: unknown;
+    ignoredDownstreamValue?: unknown;
+  }>;
   requestPayload: Record<string, unknown>;
   responsePayload: Record<string, unknown>;
 }
@@ -356,6 +411,8 @@ export interface TaskRecord {
   outputSummary?: string;
   retriedFromTaskId?: string;
   modelId?: string;
+  /** 调用时刻冻结的不可变模型信息快照（后续模型配置修改或删除不影响历史任务记录） */
+  modelSnapshot?: TaskModelSnapshot;
   estimatedTokens?: number;
   estimatedCredits?: number;
   exportedDatasetId?: string;
@@ -1107,6 +1164,8 @@ export const CAPABILITY_PARAM_SCHEMAS: Record<CapabilityCategory, CapabilityPara
 export const TASK_ERROR_CODES = [
   { code: 'ERR_TIMEOUT', label: 'ERR_TIMEOUT · 上游模型响应超时' },
   { code: 'ERR_MODEL_OFFLINE', label: 'ERR_MODEL_OFFLINE · 目标模型通道离线' },
+  { code: 'ERR_MODEL_CAPABILITY_DISABLED', label: 'ERR_MODEL_CAPABILITY_DISABLED · 模型能力已关闭' },
+  { code: 'ERR_MODEL_PARAM_DISABLED', label: 'ERR_MODEL_PARAM_DISABLED · 模型超参数已禁用或删除' },
   { code: 'ERR_RATE_LIMIT', label: 'ERR_RATE_LIMIT · 触发渠道限流阈值' },
   { code: 'ERR_CONTENT_POLICY', label: 'ERR_CONTENT_POLICY · 命中安全合规拦截' },
   { code: 'ERR_INVALID_PARAM', label: 'ERR_INVALID_PARAM · 请求参数校验失败' },

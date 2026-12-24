@@ -30,6 +30,14 @@ import {
   normalizeRemoteModelsCatalog,
 } from './modelConfigRegistry';
 import {
+  analyzeFixedDownstreamImpact,
+  applyModelGovernanceCascade,
+  buildModelGovernanceMetadata,
+  enforceIntrinsicModalityConstraints,
+  getCapabilityParamGovernanceState,
+  resolveEffectiveRuntimeGovernance,
+} from './modelGovernance';
+import {
   maskConnectionUrl,
   resolveStorageConfigFromEnv,
   validateStorageTargetUrl,
@@ -1184,6 +1192,345 @@ test('resolveProductionRoute prefers channels with stored API keys and trims mod
   assert.equal(route.apiKey, 'sk-or-live-secret');
   assert.equal(route.proxyUrl, 'https://openrouter.ai/api/v1');
 });
+
+test('modelGovernance enforces Rule 9 intrinsic modality constraints and distinguishes fixed vs non-fixed downstream refs', () => {
+  // Rule 9: Cannot uncheck last remaining input or output modality
+  const emptyIn = enforceIntrinsicModalityConstraints('语言模型', [], ['text']);
+  assert.equal(emptyIn.ok, false);
+  const emptyOut = enforceIntrinsicModalityConstraints('语言模型', ['text'], []);
+  assert.equal(emptyOut.ok, false);
+  const validMod = enforceIntrinsicModalityConstraints('语言模型', ['text', 'image'], ['text']);
+  assert.equal(validMod.ok, true);
+
+  // Fixed reference scoping: includes AI Capabilities, Apps, KBs, RUNNING evaluations; excludes COMPLETED evaluations
+  const seed = createSeedDatabase();
+  const targetModel = seed.models.find((m) => m.id === 'gpt-4o') || seed.models[0];
+  assert.ok(targetModel);
+
+  const dbWithEvals: PlatformDatabase = {
+    ...seed,
+    evaluations: [
+      {
+        ...seed.evaluations[0],
+        id: 'eval_completed_only',
+        name: '已完成历史测评',
+        status: 'completed',
+        targetModelIds: [targetModel.id],
+      },
+      {
+        ...seed.evaluations[0],
+        id: 'eval_running_active',
+        name: '运行中测评任务',
+        status: 'running',
+        targetModelIds: [targetModel.id],
+      },
+    ],
+  };
+
+  const disabledTempModel = {
+    ...targetModel,
+    hyperparameters: (targetModel.hyperparameters || []).map((hp) =>
+      hp.key === 'temperature' ? { ...hp, enabled: false } : hp
+    ),
+  };
+
+  const impact = analyzeFixedDownstreamImpact(dbWithEvals, targetModel, disabledTempModel);
+  assert.equal(impact.hasDestructiveChanges, true);
+  assert.ok(impact.fixedReferences.some((r) => r.kind === 'running_evaluation' && r.id === 'eval_running_active'));
+  assert.equal(
+    impact.fixedReferences.some((r) => r.id === 'eval_completed_only'),
+    false,
+    'completed evaluations must NOT be treated as fixed downstream references'
+  );
+  assert.equal(impact.needsConfirmation, true);
+});
+
+test('modelGovernance handles Cases 1-5 and Rule 8 immutable history snapshot end-to-end', () => {
+  const seed = createSeedDatabase();
+  const baseModel = normalizeModelConfig({
+    id: 'gov-test-llm',
+    alias: '治理测试模型',
+    type: '语言模型',
+    provider: 'OpenAI',
+    maxContext: 128000,
+    maxResponseTokens: 4096,
+    costRule: '¥10 / 1M',
+    defaultSystemPrompt: '',
+    enabled: true,
+    isOpenSource: false,
+    tags: [],
+    capabilities: {
+      inputModalities: ['text', 'image'],
+      outputModalities: ['text'],
+      functionCalling: true,
+      structuredOutputs: true,
+      reasoning: true,
+      streaming: true,
+      webSearch: false,
+      promptCaching: true,
+    },
+    hyperparametersEnabled: true,
+    hyperparameters: [
+      { id: 'h1', key: 'temperature', value: 0.7, valueType: 'number', enabled: true, allowDownstreamEdit: true, valueVersion: 1 },
+      { id: 'h2', key: 'max_tokens', value: 2048, valueType: 'integer', enabled: true, allowDownstreamEdit: true, valueVersion: 1 },
+      { id: 'h3', key: 'top_p', value: 0.9, valueType: 'number', enabled: true, allowDownstreamEdit: true, valueVersion: 1 },
+    ],
+  });
+
+  const capId = 'cap_gov_test';
+  const appId = 'app_gov_test';
+  const histTaskSnapshot = {
+    id: baseModel.id,
+    alias: baseModel.alias,
+    provider: baseModel.provider,
+    type: baseModel.type,
+    activeHyperparams: { temperature: 0.7, max_tokens: 2048 },
+    capturedAt: '2026-06-01 10:00:00',
+  };
+
+  let db: PlatformDatabase = {
+    ...seed,
+    models: [baseModel, ...seed.models],
+    capabilities: [
+      {
+        id: capId,
+        name: '治理测试能力',
+        category: 'text',
+        baseModel: baseModel.id,
+        provider: baseModel.provider,
+        enabledParams: ['temperature', 'max_tokens', 'top_p'],
+        paramOverrides: {
+          temperature: { value: 0.25, updatedAt: '2026-06-01 10:00:00', syncedModelVersion: 1 },
+          top_p: { value: 0.5, updatedAt: '2026-06-01 10:00:00', syncedModelVersion: 1 },
+        },
+        createTime: '2026-06-01 10:00:00',
+        updateTime: '2026-06-01 10:00:00',
+      },
+      ...seed.capabilities,
+    ],
+    simpleApps: [
+      {
+        ...seed.simpleApps[0],
+        id: appId,
+        name: '治理测试简单应用',
+        capability: capId,
+        createTime: '2026-06-01 10:00:00',
+        config: {
+          capabilityId: capId,
+          promptPresetId: '',
+          promptTemplate: '{{input}}',
+          enableTranslation: false,
+          temperature: 0.25,
+          maxTokens: 1024,
+          topP: 0.5,
+        },
+      },
+      ...seed.simpleApps,
+    ],
+    tasks: [
+      {
+        ...seed.tasks[0],
+        id: 'task_hist_immutable',
+        modelSnapshot: histTaskSnapshot,
+      },
+      ...seed.tasks,
+    ],
+  };
+
+  // CASE 3: Model edits temperature default from 0.7 -> 0.45 -> IMMEDIATELY refreshes downstream (overriding custom 0.25) with zero error
+  const modelCase3 = {
+    ...baseModel,
+    hyperparameters: baseModel.hyperparameters!.map((hp) =>
+      hp.key === 'temperature' ? { ...hp, value: 0.45 } : hp
+    ),
+  };
+  const res3 = applyModelGovernanceCascade(db, baseModel, modelCase3, '2026-06-09 10:01:00');
+  db = res3.nextDb;
+  const cap3 = db.capabilities.find((c) => c.id === capId)!;
+  const app3 = db.simpleApps.find((a) => a.id === appId)!;
+  assert.equal(cap3.paramOverrides?.temperature?.value, 0.45);
+  assert.equal(app3.config?.temperature, 0.45);
+  assert.equal(res3.nextModel.hyperparameters?.find((h) => h.key === 'temperature')?.valueVersion, 2);
+
+  // Unlocked downstream can still edit back (e.g. request/app override = 0.2)
+  const runtime3 = resolveEffectiveRuntimeGovernance({
+    model: res3.nextModel,
+    capability: cap3,
+    appOverrides: { temperature: 0.2 },
+    capturedAt: '2026-06-09 10:02:00',
+  });
+  assert.equal(runtime3.ok, true);
+  if (runtime3.ok) {
+    assert.equal(runtime3.effectiveParams.temperature, 0.2);
+  }
+
+  // CASE 4: Lock max_tokens (allowDownstreamEdit = false, value = 3072) -> downstream becomes locked read-only, runtime forces 3072 WITHOUT error
+  const modelCase4 = {
+    ...res3.nextModel,
+    hyperparameters: res3.nextModel.hyperparameters!.map((hp) =>
+      hp.key === 'max_tokens' ? { ...hp, allowDownstreamEdit: false, value: 3072 } : hp
+    ),
+  };
+  const res4 = applyModelGovernanceCascade(db, res3.nextModel, modelCase4, '2026-06-09 10:03:00');
+  db = res4.nextDb;
+  const cap4 = db.capabilities.find((c) => c.id === capId)!;
+  const app4 = db.simpleApps.find((a) => a.id === appId)!;
+  assert.equal(cap4.enabledParams.includes('max_tokens'), false);
+  assert.equal(app4.config?.maxTokens, 3072);
+  assert.equal(getCapabilityParamGovernanceState(res4.nextModel, cap4, 'max_tokens').status, 'locked');
+
+  const runtime4 = resolveEffectiveRuntimeGovernance({
+    model: res4.nextModel,
+    capability: cap4,
+    appOverrides: { max_tokens: 999 },
+    requestOverrides: { max_tokens: 500 },
+    capturedAt: '2026-06-09 10:04:00',
+  });
+  assert.equal(runtime4.ok, true, 'locked param must NOT throw runtime error');
+  if (runtime4.ok) {
+    assert.equal(runtime4.effectiveParams.max_tokens, 3072);
+    assert.equal(runtime4.enforcedLockedParams.length, 1);
+    assert.equal(runtime4.enforcedLockedParams[0].key, 'max_tokens');
+    assert.equal(runtime4.enforcedLockedParams[0].ignoredDownstreamValue, 500);
+  }
+
+  // CASE 5 + CASE 1: Disable top_p & disable functionCalling -> downstream cleared + runtime rejects explicit pass, passes when omitted
+  const modelCase5 = {
+    ...res4.nextModel,
+    capabilities: { ...res4.nextModel.capabilities!, functionCalling: false },
+    hyperparameters: res4.nextModel.hyperparameters!.map((hp) =>
+      hp.key === 'top_p' ? { ...hp, enabled: false } : hp
+    ),
+  };
+  const res5 = applyModelGovernanceCascade(db, res4.nextModel, modelCase5, '2026-06-09 10:05:00');
+  db = res5.nextDb;
+  const cap5 = db.capabilities.find((c) => c.id === capId)!;
+  const app5 = db.simpleApps.find((a) => a.id === appId)!;
+  assert.equal(cap5.enabledParams.includes('top_p'), false);
+  assert.equal(cap5.paramOverrides?.top_p, undefined);
+  assert.equal(app5.config?.topP, undefined);
+  assert.ok(app5.config?.invalidatedParams?.includes('top_p'));
+  assert.equal(getCapabilityParamGovernanceState(res5.nextModel, cap5, 'top_p').status, 'hidden');
+
+  // Case 1 runtime check: requesting disabled functionCalling -> ERR_MODEL_CAPABILITY_DISABLED
+  const failCap = resolveEffectiveRuntimeGovernance({
+    model: res5.nextModel,
+    capability: cap5,
+    requestedFeatures: { functionCalling: true },
+    capturedAt: '2026-06-09 10:06:00',
+  });
+  assert.equal(failCap.ok, false);
+  if (!failCap.ok) {
+    assert.equal(failCap.errorCode, 'ERR_MODEL_CAPABILITY_DISABLED');
+  }
+
+  // Case 5 runtime check: explicitly passing disabled top_p -> ERR_MODEL_PARAM_DISABLED
+  const failParam = resolveEffectiveRuntimeGovernance({
+    model: res5.nextModel,
+    capability: cap5,
+    requestOverrides: { top_p: 0.8 },
+    capturedAt: '2026-06-09 10:06:30',
+  });
+  assert.equal(failParam.ok, false);
+  if (!failParam.ok) {
+    assert.equal(failParam.errorCode, 'ERR_MODEL_PARAM_DISABLED');
+  }
+
+  // Case 5 zero false-positive: omitting disabled top_p succeeds!
+  const okWithoutDisabled = resolveEffectiveRuntimeGovernance({
+    model: res5.nextModel,
+    capability: cap5,
+    requestOverrides: { temperature: 0.3 },
+    capturedAt: '2026-06-09 10:07:00',
+  });
+  assert.equal(okWithoutDisabled.ok, true);
+
+  // CASE 2: Re-enable top_p -> downstream remains available_unexposed (NEVER restores old checkbox or 0.5 override!)
+  const modelCase2 = {
+    ...res5.nextModel,
+    hyperparameters: res5.nextModel.hyperparameters!.map((hp) =>
+      hp.key === 'top_p' ? { ...hp, enabled: true, value: 0.9 } : hp
+    ),
+  };
+  const res2 = applyModelGovernanceCascade(db, res5.nextModel, modelCase2, '2026-06-09 10:08:00');
+  db = res2.nextDb;
+  const cap2 = db.capabilities.find((c) => c.id === capId)!;
+  assert.equal(cap2.enabledParams.includes('top_p'), false, 'Case 2: re-enabled param must NOT auto-restore enabled checkbox');
+  assert.equal(cap2.paramOverrides?.top_p, undefined, 'Case 2: re-enabled param must NOT auto-restore old override');
+  assert.equal(getCapabilityParamGovernanceState(res2.nextModel, cap2, 'top_p').status, 'available_unexposed');
+
+  // RULE 8: Historical task snapshot remains 100% immutable across all cascades
+  const histTask = db.tasks.find((t) => t.id === 'task_hist_immutable')!;
+  assert.deepEqual(histTask.modelSnapshot, histTaskSnapshot);
+});
+
+test('executeDemoLocalApi exposes governance metadata on /v1/models and enforces Case 4 & Case 5 on /v1/chat/completions', () => {
+  const seed = createSeedDatabase();
+  const biz = seed.businessLines.find((b) => b.enableApi)!;
+  const targetModel = seed.models[0];
+
+  // Configure targetModel: lock temperature=0.33, disable top_p
+  const governedModel = {
+    ...targetModel,
+    hyperparametersEnabled: true,
+    hyperparameters: [
+      { id: 'gh1', key: 'temperature', value: 0.33, valueType: 'number' as const, enabled: true, allowDownstreamEdit: false, valueVersion: 2 },
+      { id: 'gh2', key: 'max_tokens', value: 1024, valueType: 'integer' as const, enabled: true, allowDownstreamEdit: true, valueVersion: 1 },
+      { id: 'gh3', key: 'top_p', value: 0.9, valueType: 'number' as const, enabled: false, allowDownstreamEdit: true, valueVersion: 1 },
+    ],
+  };
+
+  const db: PlatformDatabase = {
+    ...seed,
+    models: seed.models.map((m) => (m.id === targetModel.id ? governedModel : m)),
+  };
+
+  // 1. /v1/models returns live governance metadata
+  const modelsRes = executeDemoLocalApi(db, {
+    method: 'GET',
+    path: '/v1/models',
+    authorization: `Bearer ${biz.apiToken}`,
+  });
+  assert.equal(modelsRes.status, 200);
+  const firstMeta = buildModelGovernanceMetadata(governedModel);
+  assert.equal(firstMeta.hyperparameters.some((p) => p.key === 'top_p'), false);
+  assert.equal(firstMeta.hyperparameters.find((p) => p.key === 'temperature')?.allow_downstream_edit, false);
+
+  // 2. Case 5: passing disabled top_p returns 400 ERR_MODEL_PARAM_DISABLED and archives failed task
+  const rejectRes = executeDemoLocalApi(db, {
+    method: 'POST',
+    path: '/v1/chat/completions',
+    authorization: `Bearer ${biz.apiToken}`,
+    body: {
+      model: governedModel.id,
+      top_p: 0.5,
+      messages: [{ role: 'user', content: '你好，介绍一下网关治理' }],
+    },
+  });
+  assert.equal(rejectRes.status, 400);
+  const rejectBody = rejectRes.body as { error: { code: string } };
+  assert.equal(rejectBody.error.code, 'ERR_MODEL_PARAM_DISABLED');
+  assert.ok(rejectRes.nextDb);
+  assert.equal(rejectRes.nextDb!.tasks[0].status, 'failed');
+
+  // 3. Case 4: passing locked temperature=0.95 succeeds with 200 and forces 0.33 into immutable modelSnapshot
+  const lockedRes = executeDemoLocalApi(db, {
+    method: 'POST',
+    path: '/v1/chat/completions',
+    authorization: `Bearer ${biz.apiToken}`,
+    body: {
+      model: governedModel.id,
+      temperature: 0.95,
+      messages: [{ role: 'user', content: '你好，介绍一下网关治理' }],
+    },
+  });
+  assert.equal(lockedRes.status, 200);
+  assert.ok(lockedRes.nextDb);
+  const latestTask = lockedRes.nextDb!.tasks[0];
+  assert.equal(latestTask.modelSnapshot?.activeHyperparams?.temperature, 0.33);
+  assert.equal(latestTask.trace?.enforcedLockedParams?.[0]?.key, 'temperature');
+});
+
 
 
 

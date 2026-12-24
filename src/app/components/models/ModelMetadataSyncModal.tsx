@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ModelConfig, ModelProviderChannel } from '../../types/platform';
+import type { ModelConfig, ModelProviderChannel, PlatformDatabase } from '../../types/platform';
 import { fetchChannelModelMetadata, type RuntimeMode } from '../../services/dataAdapter';
 import {
   applySyncedMetadataToModel,
@@ -16,10 +16,15 @@ import {
   type DiscoveredRemoteModelMetadata,
   type MetadataSyncConflict,
 } from '../../utils/modelConfigRegistry';
+import {
+  analyzeFixedDownstreamImpact,
+  type ModelGovernanceImpact,
+} from '../../utils/modelGovernance';
 import { ProviderIcon } from './ProviderIcon';
 import { formatDateTime } from '../../utils/formatDate';
 
 interface Props {
+  db?: PlatformDatabase;
   channel: ModelProviderChannel;
   existingModels: ModelConfig[];
   runtimeMode: RuntimeMode;
@@ -31,6 +36,7 @@ interface Props {
 }
 
 export function ModelMetadataSyncModal({
+  db,
   channel,
   existingModels,
   runtimeMode,
@@ -44,7 +50,10 @@ export function ModelMetadataSyncModal({
   const [discovered, setDiscovered] = useState<DiscoveredRemoteModelMetadata[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
-  const [conflictsToConfirm, setConflictsToConfirm] = useState<MetadataSyncConflict[] | null>(null);
+  const [confirmPayload, setConfirmPayload] = useState<{
+    conflicts: MetadataSyncConflict[];
+    impacts: ModelGovernanceImpact[];
+  } | null>(null);
 
   const existingMap = useMemo(() => {
     const map = new Map<string, ModelConfig>();
@@ -141,8 +150,8 @@ export function ModelMetadataSyncModal({
     }
 
     onApplySyncedModels(syncedList, bindIds);
-    toast.success(`已从渠道「${channel.name}」拉取并同步 ${syncedList.length} 个模型基础信息`);
-    setConflictsToConfirm(null);
+    toast.success(`已从渠道「${channel.name}」拉取并同步 ${syncedList.length} 个模型配置，下游新旧数据已实时生效`);
+    setConfirmPayload(null);
     onClose();
   };
 
@@ -151,17 +160,29 @@ export function ModelMetadataSyncModal({
       toast.error('请至少选择一个需要同步的模型');
       return;
     }
+    const now = formatDateTime();
     const conflicts: MetadataSyncConflict[] = [];
-    for (const id of selectedIds) {
-      const existing = existingMap.get(id.toLowerCase());
-      const conflict = detectMetadataSyncConflict(existing, {
-        id: channel.id,
-        name: channel.name,
-      });
+    const impacts: ModelGovernanceImpact[] = [];
+    for (const remote of discovered) {
+      if (!selectedIds.has(remote.id)) continue;
+      const existing = existingMap.get(remote.id.toLowerCase());
+      const conflict = detectMetadataSyncConflict(existing, channel.id);
       if (conflict.hasConflict) conflicts.push(conflict);
+      if (db && existing) {
+        const previewNext = applySyncedMetadataToModel(
+          existing,
+          remote,
+          { id: channel.id, name: channel.name, provider: channel.provider },
+          now
+        );
+        const report = analyzeFixedDownstreamImpact(db, existing, previewNext);
+        if (report.needsConfirmation) {
+          impacts.push(report);
+        }
+      }
     }
-    if (conflicts.length > 0) {
-      setConflictsToConfirm(conflicts);
+    if (conflicts.length > 0 || impacts.length > 0) {
+      setConfirmPayload({ conflicts, impacts });
       return;
     }
     executeApply();
@@ -348,36 +369,93 @@ export function ModelMetadataSyncModal({
         </div>
       </div>
 
-      {/* 二次冲突确认弹窗：明确指出已有模型曾被哪个渠道同步过 */}
-      {conflictsToConfirm && (
+      {/* 二次确认弹窗：渠道同步冲突 + 下级固定引用影响清单 */}
+      {confirmPayload && (
         <div className="fixed inset-0 z-[75] bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-              <h4 className="text-sm font-semibold text-slate-900">确认覆盖已同步的模型基础信息？</h4>
+              <h4 className="text-sm font-semibold text-slate-900">
+                {confirmPayload.impacts.length > 0
+                  ? '覆盖将影响下级已绑定数据，确认继续？'
+                  : '确认覆盖已同步的模型基础信息？'}
+              </h4>
             </div>
-            <div className="p-5 space-y-3 text-xs text-slate-600">
-              <p className="leading-relaxed">
-                以下 <strong className="text-slate-900">{conflictsToConfirm.length}</strong> 个模型此前已通过其他/历史渠道拉取过基础信息。继续操作将使用渠道
-                <strong className="text-blue-700">「{channel.name}」</strong>
-                的最新元数据覆盖现有配置：
-              </p>
-              <div className="max-h-48 overflow-y-auto border border-amber-200 rounded-lg divide-y divide-amber-100 bg-amber-50/40">
-                {conflictsToConfirm.map((c) => (
-                  <div key={c.modelId} className="px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-900">{c.modelId}</span>
-                    <span className="text-[11px] text-amber-800 text-right">
-                      上次同步自渠道「<strong>{c.previousChannelName}</strong>」
-                      <span className="block text-[10px] text-amber-700/80 font-mono">{c.previousSyncedAt}</span>
-                    </span>
+            <div className="p-5 space-y-3.5 text-xs text-slate-600 max-h-[65vh] overflow-y-auto">
+              {confirmPayload.impacts.length > 0 && (
+                <div className="space-y-2">
+                  <p className="leading-relaxed">
+                    本次覆盖将对下级固定引用（AI 能力、应用、知识库及运行中评测）实时生效；历史调用记录中的模型快照不受影响：
+                  </p>
+                  <div className="border border-amber-200 rounded-lg divide-y divide-amber-100 bg-amber-50/40">
+                    {confirmPayload.impacts.map((imp) => (
+                      <div key={imp.modelId} className="px-3.5 py-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-slate-900">{imp.modelId}</span>
+                          <span className="text-[11px] font-medium text-amber-800">
+                            涉及 {imp.fixedReferences.length} 项下级固定引用
+                          </span>
+                        </div>
+                        {imp.disabledCapabilities.length > 0 && (
+                          <div className="text-[11px] text-red-700">
+                            移除/停用能力：{imp.disabledCapabilities.map((c) => c.label).join('、')}
+                          </div>
+                        )}
+                        {imp.removedOrDisabledParams.length > 0 && (
+                          <div className="text-[11px] text-red-700">
+                            移除/停用超参：{imp.removedOrDisabledParams.map((p) => p.label).join('、')}（将清理下级参数配置）
+                          </div>
+                        )}
+                        {imp.lockedParams.length > 0 && (
+                          <div className="text-[11px] text-amber-800">
+                            锁定下游编辑：{imp.lockedParams.map((p) => p.label).join('、')}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {imp.fixedReferences.slice(0, 6).map((ref) => (
+                            <span
+                              key={`${ref.kind}_${ref.id}`}
+                              className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[10px] text-slate-700"
+                            >
+                              {ref.kindLabel} · {ref.name}
+                            </span>
+                          ))}
+                          {imp.fixedReferences.length > 6 && (
+                            <span className="text-[10px] text-slate-500">
+                              +{imp.fixedReferences.length - 6} 项
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
+
+              {confirmPayload.conflicts.length > 0 && (
+                <div className="space-y-2">
+                  <p className="leading-relaxed">
+                    以下 <strong className="text-slate-900">{confirmPayload.conflicts.length}</strong> 个模型此前已通过其他/历史渠道拉取过基础信息，继续操作将使用渠道
+                    <strong className="text-blue-700">「{channel.name}」</strong>覆盖：
+                  </p>
+                  <div className="max-h-36 overflow-y-auto border border-amber-200 rounded-lg divide-y divide-amber-100 bg-amber-50/40">
+                    {confirmPayload.conflicts.map((c) => (
+                      <div key={c.modelId} className="px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-slate-900">{c.modelId}</span>
+                        <span className="text-[11px] text-amber-800 text-right">
+                          上次同步自「<strong>{c.previousChannelName}</strong>」
+                          <span className="block text-[10px] text-amber-700/80 font-mono">{c.previousSyncedAt}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConflictsToConfirm(null)}
+                onClick={() => setConfirmPayload(null)}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer"
               >
                 取消
@@ -388,7 +466,7 @@ export function ModelMetadataSyncModal({
                 className="px-4 py-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                确认覆盖同步
+                确认覆盖并实时生效
               </button>
             </div>
           </div>

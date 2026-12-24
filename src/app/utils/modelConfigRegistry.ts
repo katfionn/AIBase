@@ -950,6 +950,10 @@ export function normalizeModelConfig(raw: Partial<ModelConfig> & { id: string })
           value: h.value,
           valueType: h.valueType || findHyperparamSpec(h.key)?.valueType || 'string',
           isCustom: h.isCustom ?? !findHyperparamSpec(h.key),
+          enabled: h.enabled ?? true,
+          allowDownstreamEdit: h.allowDownstreamEdit ?? true,
+          valueVersion: typeof h.valueVersion === 'number' && h.valueVersion >= 1 ? h.valueVersion : 1,
+          valueUpdatedAt: h.valueUpdatedAt,
         }))
     : [];
 
@@ -993,10 +997,20 @@ export function buildActiveHyperparamPayload(
   overrides?: Record<string, unknown>
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
+  const lockedKeys = new Set<string>();
+  const disabledKeys = new Set<string>();
+
   if (model && model.hyperparametersEnabled !== false && Array.isArray(model.hyperparameters)) {
     for (const item of model.hyperparameters) {
       const key = item.key.trim();
       if (!key) continue;
+      if (item.enabled === false) {
+        disabledKeys.add(key);
+        continue;
+      }
+      if (item.allowDownstreamEdit === false) {
+        lockedKeys.add(key);
+      }
       if (item.value === '' || item.value === undefined || item.value === null) continue;
       const spec = findHyperparamSpec(key);
       const vt = item.valueType || spec?.valueType || 'string';
@@ -1043,13 +1057,17 @@ export function buildActiveHyperparamPayload(
         result[key] = item.value;
       }
     }
+  } else if (model && model.hyperparametersEnabled === false && Array.isArray(model.hyperparameters)) {
+    for (const item of model.hyperparameters) {
+      if (item.key?.trim()) disabledKeys.add(item.key.trim());
+    }
   }
 
   if (overrides) {
     for (const [k, v] of Object.entries(overrides)) {
-      if (v !== undefined && v !== null && v !== '') {
-        result[k] = v;
-      }
+      if (v === undefined || v === null || v === '') continue;
+      if (lockedKeys.has(k) || disabledKeys.has(k)) continue;
+      result[k] = v;
     }
   }
   return result;

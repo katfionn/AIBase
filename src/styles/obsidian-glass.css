@@ -1,0 +1,548 @@
+/* ==========================================================================
+   AIbase × Obsidian Glass UI Design System (Enterprise Admin Adaptation)
+   Aligned with katfionn/obsidian-glass-ui & katfionn/AIveo3 eco-mode tokens
+   ========================================================================== */
+
+:root {
+  --og-bg-deep: #060913;
+  --og-surface: #0b0e15;
+  --og-surface-low: #10131a;
+  --og-surface-container: #141925;
+  --og-surface-high: #1b2232;
+  --og-bg-card: rgba(13, 20, 36, 0.56);
+  --og-bg-subcard: rgba(16, 23, 40, 0.68);
+  --og-bg-popover: rgba(11, 16, 30, 0.92);
+  --og-bg-input: rgba(9, 14, 26, 0.78);
+  --og-bg-hover: rgba(77, 142, 255, 0.1);
+
+  --og-border-glass: rgba(148, 163, 184, 0.16);
+  --og-border-subtle: rgba(148, 163, 184, 0.11);
+  --og-border-strong: rgba(177, 198, 249, 0.28);
+  --og-border-specular: rgba(255, 255, 255, 0.14);
+
+  --og-text-primary: #e6e9f2;
+  --og-text-secondary: #a6abba;
+  --og-text-muted: #767d8e;
+
+  --og-primary: #4d8eff;
+  --og-primary-hover: #3b7ef2;
+  --og-primary-soft: rgba(77, 142, 255, 0.16);
+  --og-accent-cyan: #38bdf8;
+  --og-accent-indigo: #6366f1;
+  --og-success: #22c55e;
+  --og-warning: #f59e0b;
+  --og-danger: #ef4444;
+
+  --og-blur-card: 16px;
+  --og-blur-popover: 22px;
+  --og-shadow-card: inset 0 1px 0 var(--og-border-specular), 0 14px 36px rgba(0, 0, 0, 0.34);
+  --og-shadow-popover: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 24px 60px rgba(0, 0, 0, 0.55);
+  --og-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --og-radius-card: 14px;
+  --og-radius-control: 9px;
+}
+
+html,
+body {
+  background-color: var(--og-bg-deep);
+  color: var(--og-text-primary);
+  color-scheme: dark;
+}
+
+/* ==========================================================================
+   Volumetric Raytrace Ambient Backdrop (AIveo3 Performance Mode Compatible)
+   ========================================================================== */
+#raytrace-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(1200px 640px at 14% -8%, rgba(56, 189, 248, 0.12), transparent 60%),
+    radial-gradient(960px 580px at 88% 4%, rgba(99, 102, 241, 0.12), transparent 62%),
+    radial-gradient(880px 520px at 52% 108%, rgba(37, 99, 235, 0.08), transparent 65%),
+    var(--og-bg-deep);
+}
+
+#raytrace-backdrop .rt-beam {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(28px);
+  will-change: transform, opacity;
+  opacity: 0.42;
+  transition: opacity 0.4s ease;
+}
+
+#raytrace-backdrop .rt-beam-1 {
+  width: 520px;
+  height: 240px;
+  top: -70px;
+  left: 16%;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(77, 142, 255, 0.06));
+  animation: og-beam-float-1 18s ease-in-out infinite alternate;
+}
+
+#raytrace-backdrop .rt-beam-2 {
+  width: 480px;
+  height: 220px;
+  top: 20%;
+  right: -80px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.24), rgba(56, 189, 248, 0.05));
+  animation: og-beam-float-2 22s ease-in-out infinite alternate;
+}
+
+#raytrace-backdrop .rt-cursor-glow {
+  position: absolute;
+  width: 340px;
+  height: 340px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(77, 142, 255, 0.14) 0%, rgba(56, 189, 248, 0.04) 42%, transparent 72%);
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform;
+  opacity: 0.8;
+}
+
+@keyframes og-beam-float-1 {
+  0% { transform: translate3d(0, 0, 0) rotate(-6deg); }
+  100% { transform: translate3d(42px, 18px, 0) rotate(4deg); }
+}
+
+@keyframes og-beam-float-2 {
+  0% { transform: translate3d(0, 0, 0) rotate(8deg); }
+  100% { transform: translate3d(-36px, 28px, 0) rotate(-4deg); }
+}
+
+/* Low Performance / Eco Mode (katfionn/AIveo3 parity) */
+body.eco-mode #raytrace-backdrop .rt-beam,
+body.eco-mode #raytrace-backdrop .rt-cursor-glow {
+  display: none !important;
+  animation: none !important;
+}
+
+body.eco-mode #raytrace-backdrop {
+  background: linear-gradient(180deg, #080d1a 0%, #060913 100%);
+}
+
+body.eco-mode .og-glass,
+body.eco-mode .og-card,
+body.eco-mode .og-popover,
+body.eco-mode .og-sidebar,
+body.eco-mode .og-header {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: #101522 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* ==========================================================================
+   Obsidian Glass Core Components
+   ========================================================================== */
+.og-card {
+  background: var(--og-bg-card);
+  border: 1px solid var(--og-border-glass);
+  border-radius: var(--og-radius-card);
+  backdrop-filter: blur(var(--og-blur-card)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--og-blur-card)) saturate(135%);
+  box-shadow: var(--og-shadow-card);
+}
+
+.og-subcard {
+  background: var(--og-bg-subcard);
+  border: 1px solid var(--og-border-subtle);
+  border-radius: 11px;
+}
+
+.og-popover {
+  background: var(--og-bg-popover);
+  border: 1px solid var(--og-border-strong);
+  border-radius: 13px;
+  backdrop-filter: blur(var(--og-blur-popover)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--og-blur-popover)) saturate(150%);
+  box-shadow: var(--og-shadow-popover);
+}
+
+.og-sidebar {
+  background: rgba(9, 13, 24, 0.84);
+  border-right: 1px solid var(--og-border-glass);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.og-header {
+  background: rgba(9, 13, 24, 0.78);
+  border-bottom: 1px solid var(--og-border-glass);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* Obsidian Glass Standard 34x34 Modal Close Button */
+.modal-close-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--og-border-glass);
+  color: var(--og-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s var(--og-ease-spring);
+  flex-shrink: 0;
+}
+
+.modal-close-icon-btn:hover {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: var(--og-border-strong);
+  color: var(--og-text-primary);
+  transform: scale(1.04);
+}
+
+.modal-close-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Obsidian Glass Pagination Standard */
+.og-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.og-pagination-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--og-border-glass);
+  background: rgba(16, 22, 38, 0.6);
+  color: var(--og-text-secondary);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.og-pagination-btn:hover:not(:disabled) {
+  border-color: var(--og-border-strong);
+  color: var(--og-text-primary);
+  background: rgba(77, 142, 255, 0.12);
+}
+
+.og-pagination-btn.is-active {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.og-pagination-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Dark Obsidian Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}
+
+/* ==========================================================================
+   Scoped Enterprise Admin Dark-Glass Surface Bridge (.og-admin-root)
+   Cohesively transforms all platform sub-views & tables to Obsidian Glass
+   while preserving semantic status accents and high readability.
+   ========================================================================== */
+.og-admin-root {
+  color: var(--og-text-primary);
+}
+
+/* Main cards & panels */
+.og-admin-root .bg-white,
+.og-admin-root .bg-white\/95,
+.og-admin-root .bg-white\/90,
+.og-admin-root .bg-white\/80 {
+  background-color: rgba(13, 20, 36, 0.78) !important;
+  border-color: var(--og-border-glass);
+}
+
+/* Fixed drawers, modals & popovers must stay crisp & opaque so underlying tables never bleed through */
+.og-admin-root .fixed .bg-white,
+.og-admin-root .fixed.bg-white {
+  background-color: rgba(10, 15, 28, 0.96) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+body.eco-mode .og-admin-root .bg-white,
+body.eco-mode .og-admin-root .fixed .bg-white {
+  background-color: #101522 !important;
+  backdrop-filter: none !important;
+}
+
+.og-admin-root .bg-slate-50,
+.og-admin-root .bg-slate-50\/90,
+.og-admin-root .bg-slate-50\/80,
+.og-admin-root .bg-slate-50\/70,
+.og-admin-root .bg-slate-50\/60,
+.og-admin-root .bg-slate-50\/50,
+.og-admin-root .bg-slate-50\/40,
+.og-admin-root .bg-gray-50,
+.og-admin-root .bg-gray-50\/80,
+.og-admin-root .bg-gray-50\/70,
+.og-admin-root .bg-\[\#F9FAFB\],
+.og-admin-root .bg-\[\#F9FAFB\]\/70,
+.og-admin-root .bg-\[\#F8FAFC\],
+.og-admin-root .bg-\[\#F8FAFC\]\/80,
+.og-admin-root .bg-\[\#F8FAFC\]\/70,
+.og-admin-root .bg-\[\#F7F8FA\] {
+  background-color: rgba(16, 23, 40, 0.78) !important;
+}
+
+.og-admin-root .bg-slate-100,
+.og-admin-root .bg-slate-100\/80,
+.og-admin-root .bg-slate-100\/70,
+.og-admin-root .bg-gray-100,
+.og-admin-root .bg-\[\#F3F4F6\],
+.og-admin-root .bg-slate-200\/80 {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+}
+
+/* Hover states */
+.og-admin-root .hover\:bg-slate-50:hover,
+.og-admin-root .hover\:bg-slate-50\/80:hover,
+.og-admin-root .hover\:bg-slate-50\/50:hover,
+.og-admin-root .hover\:bg-\[\#F9FAFB\]:hover,
+.og-admin-root .hover\:bg-slate-100:hover,
+.og-admin-root .hover\:bg-slate-100\/80:hover,
+.og-admin-root .hover\:bg-gray-50:hover,
+.og-admin-root .hover\:bg-gray-100:hover {
+  background-color: rgba(77, 142, 255, 0.1) !important;
+}
+
+/* Borders & Dividers */
+.og-admin-root .border-slate-200,
+.og-admin-root .border-slate-100,
+.og-admin-root .border-gray-200,
+.og-admin-root .border-\[\#E5E7EB\],
+.og-admin-root .border-\[\#E2E8F0\],
+.og-admin-root .border-\[\#D1D5DB\],
+.og-admin-root .border-\[\#F3F4F6\] {
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.og-admin-root .divide-y > *,
+.og-admin-root table tbody > tr,
+.og-admin-root table thead > tr,
+.og-admin-root .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+.og-admin-root .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.og-admin-root .divide-\[\#F3F4F6\] > :not([hidden]) ~ :not([hidden]),
+.og-admin-root .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+/* Typography hierarchy */
+.og-admin-root .text-slate-900,
+.og-admin-root .text-gray-900,
+.og-admin-root .text-\[\#111827\],
+.og-admin-root .text-slate-800 {
+  color: var(--og-text-primary) !important;
+}
+
+.og-admin-root .text-slate-700,
+.og-admin-root .text-gray-700,
+.og-admin-root .text-\[\#374151\] {
+  color: #cbd5e1 !important;
+}
+
+.og-admin-root .text-slate-600,
+.og-admin-root .text-gray-600,
+.og-admin-root .text-\[\#4B5563\] {
+  color: var(--og-text-secondary) !important;
+}
+
+.og-admin-root .text-slate-500,
+.og-admin-root .text-gray-500,
+.og-admin-root .text-\[\#6B7280\],
+.og-admin-root .text-slate-400,
+.og-admin-root .text-\[\#9CA3AF\] {
+  color: #8892a8 !important;
+}
+
+/* Semantic Soft Badges adapted cleanly to Dark Obsidian */
+.og-admin-root .bg-blue-50,
+.og-admin-root .bg-blue-50\/70,
+.og-admin-root .bg-blue-50\/50,
+.og-admin-root .bg-\[\#EFF6FF\],
+.og-admin-root .bg-\[\#EFF6FF\]\/60 {
+  background-color: rgba(59, 130, 246, 0.14) !important;
+}
+.og-admin-root .border-blue-200,
+.og-admin-root .border-blue-200\/70,
+.og-admin-root .border-blue-200\/80,
+.og-admin-root .border-\[\#BFDBFE\] {
+  border-color: rgba(96, 165, 250, 0.3) !important;
+}
+.og-admin-root .text-blue-700,
+.og-admin-root .text-blue-600,
+.og-admin-root .text-\[\#2563EB\],
+.og-admin-root .text-\[\#1D4ED8\] {
+  color: #60a5fa !important;
+}
+
+.og-admin-root .bg-emerald-50,
+.og-admin-root .bg-\[\#ECFDF5\] {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+.og-admin-root .border-emerald-200,
+.og-admin-root .border-emerald-200\/70,
+.og-admin-root .border-\[\#A7F3D0\] {
+  border-color: rgba(52, 211, 153, 0.3) !important;
+}
+.og-admin-root .text-emerald-700,
+.og-admin-root .text-\[\#059669\],
+.og-admin-root .text-\[\#047857\] {
+  color: #34d399 !important;
+}
+
+.og-admin-root .bg-amber-50,
+.og-admin-root .bg-amber-50\/70,
+.og-admin-root .bg-amber-50\/40,
+.og-admin-root .bg-amber-50\/35,
+.og-admin-root .bg-\[\#FFFBEB\] {
+  background-color: rgba(245, 158, 11, 0.13) !important;
+}
+.og-admin-root .border-amber-200,
+.og-admin-root .border-amber-200\/80,
+.og-admin-root .border-amber-300,
+.og-admin-root .border-\[\#FDE68A\] {
+  border-color: rgba(251, 191, 36, 0.32) !important;
+}
+.og-admin-root .text-amber-800,
+.og-admin-root .text-amber-700,
+.og-admin-root .text-\[\#B45309\],
+.og-admin-root .text-\[\#D97706\] {
+  color: #fbbf24 !important;
+}
+
+.og-admin-root .bg-red-50,
+.og-admin-root .bg-\[\#FEF2F2\] {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+.og-admin-root .border-red-200,
+.og-admin-root .border-red-300,
+.og-admin-root .border-\[\#FECACA\] {
+  border-color: rgba(248, 113, 113, 0.34) !important;
+}
+.og-admin-root .text-red-700,
+.og-admin-root .text-red-600,
+.og-admin-root .text-\[\#DC2626\],
+.og-admin-root .text-\[\#B91C1C\],
+.og-admin-root .text-\[\#991B1B\] {
+  color: #f87171 !important;
+}
+
+/* Primary Buttons stay crisp & luminous */
+.og-admin-root .bg-blue-600,
+.og-admin-root .bg-\[\#2563EB\] {
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+}
+.og-admin-root .bg-blue-600:hover,
+.og-admin-root .bg-\[\#2563EB\]:hover {
+  background-color: #1d4ed8 !important;
+}
+
+/* Inputs, selects, textareas */
+.og-admin-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.og-admin-root select,
+.og-admin-root textarea {
+  background-color: var(--og-bg-input) !important;
+  color: var(--og-text-primary) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+.og-admin-root input::placeholder,
+.og-admin-root textarea::placeholder {
+  color: #64748b !important;
+}
+
+.og-admin-root select option {
+  background-color: #0e1424;
+  color: #e6e9f2;
+}
+
+.og-admin-root input:focus,
+.og-admin-root select:focus,
+.og-admin-root textarea:focus {
+  border-color: #4d8eff !important;
+  box-shadow: 0 0 0 2px rgba(77, 142, 255, 0.2);
+}
+
+/* Switch track OFF color */
+.og-admin-root .bg-slate-300,
+.og-admin-root .bg-\[\#D1D5DB\] {
+  background-color: rgba(148, 163, 184, 0.3) !important;
+}
+
+/* Range slider dark-glass track */
+.og-admin-root input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+}
+.og-admin-root input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #4d8eff;
+  border: 2px solid #e6e9f2;
+  box-shadow: 0 2px 8px rgba(77, 142, 255, 0.45);
+  cursor: pointer;
+}
+.og-admin-root input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #4d8eff;
+  border: 2px solid #e6e9f2;
+  box-shadow: 0 2px 8px rgba(77, 142, 255, 0.45);
+  cursor: pointer;
+}
+
+/* React Flow dark canvas overrides */
+.og-admin-root .react-flow__controls {
+  background: rgba(13, 20, 36, 0.88) !important;
+  border: 1px solid var(--og-border-glass) !important;
+}
+.og-admin-root .react-flow__controls-button {
+  background: transparent !important;
+  color: var(--og-text-primary) !important;
+  border-bottom-color: var(--og-border-subtle) !important;
+}
+.og-admin-root .react-flow__controls-button:hover {
+  background: rgba(77, 142, 255, 0.16) !important;
+}
+.og-admin-root .react-flow__minimap {
+  background: rgba(9, 13, 24, 0.88) !important;
+  border: 1px solid var(--og-border-glass) !important;
+}

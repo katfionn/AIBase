@@ -28,6 +28,7 @@ import {
   Wrench,
   ShieldAlert,
   FormInput,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
@@ -58,6 +59,7 @@ import {
   type InvokeErrorState,
 } from '../components/platform/ModelInvokeErrorCard';
 import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
+import { getCapabilityParamGovernanceState, getParamDisplayLabel } from '../utils/modelGovernance';
 import { ProviderIcon } from '../components/models/ProviderIcon';
 
 type AppSubTab = 'simple' | 'workflow' | 'pipeline' | 'chat';
@@ -1021,6 +1023,9 @@ function SimpleAppStudio({
     videoResolution: app.config?.videoResolution || '1080p',
     videoAspectRatio: app.config?.videoAspectRatio || '16:9',
     videoFps: app.config?.videoFps ?? 24,
+    extraParams: app.config?.extraParams ? { ...app.config.extraParams } : undefined,
+    paramVersions: app.config?.paramVersions ? { ...app.config.paramVersions } : undefined,
+    invalidatedParams: app.config?.invalidatedParams ? [...app.config.invalidatedParams] : undefined,
   });
 
   // 自定义字段编辑器弹窗状态
@@ -1247,6 +1252,16 @@ function SimpleAppStudio({
     if (!validatePromptRules()) return;
 
     const finalStatus = nextStatus ?? status;
+    const hadInvalidated = (cfg.invalidatedParams || []).length > 0;
+    const invalidatedLabelStr = (cfg.invalidatedParams || [])
+      .slice(0, 3)
+      .map((k) => `「${getParamDisplayLabel(k)}」`)
+      .join('、');
+    const cleanConfig: SimpleAppConfig = {
+      ...cfg,
+      enableTranslation: supportsTranslation ? cfg.enableTranslation : false,
+      invalidatedParams: [],
+    };
     upsertSimpleApp({
       ...app,
       name: name.trim(),
@@ -1254,15 +1269,17 @@ function SimpleAppStudio({
       iconUrl,
       capability: cfg.capabilityId,
       status: finalStatus,
-      config: {
-        ...cfg,
-        enableTranslation: supportsTranslation ? cfg.enableTranslation : false,
-      },
+      config: cleanConfig,
     });
+    setCfg(cleanConfig);
     setStatus(finalStatus);
-    toast.success(
-      nextStatus === 'published' ? '已保存并上架' : nextStatus === 'unpublished' ? '已保存并下架' : '配置已保存'
-    );
+    if (hadInvalidated) {
+      toast.success(`${invalidatedLabelStr}参数已失效并自动清理，应用已按最新配置保存`);
+    } else {
+      toast.success(
+        nextStatus === 'published' ? '已保存并上架' : nextStatus === 'unpublished' ? '已保存并下架' : '配置已保存'
+      );
+    }
   };
 
   const handleDryRun = async () => {
@@ -1391,28 +1408,38 @@ function SimpleAppStudio({
     }
   };
 
+  const paramGov = (key: string) =>
+    getCapabilityParamGovernanceState(boundModel, selectedCap, key);
+  const canShowParam = (key: string) => {
+    const g = paramGov(key);
+    if (g.status === 'hidden') return false;
+    if (g.status === 'locked') return true;
+    return enabledParamSet.has(key);
+  };
+  const isParamLocked = (key: string) => paramGov(key).status === 'locked';
+
   const visibleTextParams = {
-    temperature: enabledParamSet.has('temperature'),
-    max_tokens: enabledParamSet.has('max_tokens'),
-    top_p: enabledParamSet.has('top_p'),
+    temperature: canShowParam('temperature'),
+    max_tokens: canShowParam('max_tokens'),
+    top_p: canShowParam('top_p'),
   };
   const visibleImgParams = {
-    size: enabledParamSet.has('size'),
-    watermark: enabledParamSet.has('watermark'),
+    size: canShowParam('size'),
+    watermark: canShowParam('watermark'),
     max_images:
-      enabledParamSet.has('sequential_image_generation_options.max_images') ||
-      enabledParamSet.has('sequential_image_generation'),
+      canShowParam('sequential_image_generation_options.max_images') ||
+      canShowParam('sequential_image_generation'),
   };
   const visibleAudioParams = {
-    voice: enabledParamSet.has('voice'),
-    speed: enabledParamSet.has('speed'),
-    response_format: enabledParamSet.has('response_format'),
+    voice: canShowParam('voice'),
+    speed: canShowParam('speed'),
+    response_format: canShowParam('response_format'),
   };
   const visibleVideoParams = {
-    duration: enabledParamSet.has('duration'),
-    resolution: enabledParamSet.has('resolution'),
-    aspect_ratio: enabledParamSet.has('aspect_ratio'),
-    fps: enabledParamSet.has('fps'),
+    duration: canShowParam('duration'),
+    resolution: canShowParam('resolution'),
+    aspect_ratio: canShowParam('aspect_ratio'),
+    fps: canShowParam('fps'),
   };
   const hasAnyVisibleParam =
     (capCat === 'text' && Object.values(visibleTextParams).some(Boolean)) ||
@@ -1599,61 +1626,101 @@ function SimpleAppStudio({
               </div>
             )}
 
+            {cfg.invalidatedParams && cfg.invalidatedParams.length > 0 && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-800 text-[11px] flex flex-wrap items-center gap-1.5">
+                {cfg.invalidatedParams.map((k) => (
+                  <span
+                    key={k}
+                    className="px-1.5 py-0.5 rounded bg-white border border-amber-200 font-medium"
+                  >
+                    「{getParamDisplayLabel(k)}」参数已失效
+                  </span>
+                ))}
+              </div>
+            )}
+
             {hasAnyVisibleParam ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                {capCat === 'text' && visibleTextParams.temperature && (
-                  <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#374151]">采样温度 (temperature)</span>
-                      <span className="font-mono text-[#2563EB] tabular-nums">{(cfg.temperature ?? 0.7).toFixed(1)}</span>
+                {capCat === 'text' && visibleTextParams.temperature && (() => {
+                  const locked = isParamLocked('temperature');
+                  const lockedVal = Number(paramGov('temperature').effectiveValue ?? cfg.temperature ?? 0.7);
+                  const currentVal = locked ? lockedVal : (cfg.temperature ?? 0.7);
+                  return (
+                    <div className={`border rounded-lg p-3 space-y-2 ${locked ? 'bg-amber-50/40 border-amber-200' : 'bg-[#F9FAFB] border-[#E5E7EB]'}`}>
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-[#374151] inline-flex items-center gap-1">
+                          采样温度 (temperature)
+                          {locked && <Lock className="w-3 h-3 text-amber-600" />}
+                        </span>
+                        <span className="font-mono text-[#2563EB] tabular-nums">{currentVal.toFixed(1)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2}
+                        step={0.1}
+                        disabled={readOnly || locked}
+                        value={currentVal}
+                        onChange={(e) => setCfg((p) => ({ ...p, temperature: Number(e.target.value) }))}
+                        className="w-full accent-[#2563EB] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={2}
-                      step={0.1}
-                      disabled={readOnly}
-                      value={cfg.temperature ?? 0.7}
-                      onChange={(e) => setCfg((p) => ({ ...p, temperature: Number(e.target.value) }))}
-                      className="w-full accent-[#2563EB] cursor-pointer"
-                    />
-                  </div>
-                )}
+                  );
+                })()}
 
-                {capCat === 'text' && visibleTextParams.top_p && (
-                  <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#374151]">核采样 (top_p)</span>
-                      <span className="font-mono text-[#2563EB] tabular-nums">{(cfg.topP ?? 0.9).toFixed(2)}</span>
+                {capCat === 'text' && visibleTextParams.top_p && (() => {
+                  const locked = isParamLocked('top_p');
+                  const lockedVal = Number(paramGov('top_p').effectiveValue ?? cfg.topP ?? 0.9);
+                  const currentVal = locked ? lockedVal : (cfg.topP ?? 0.9);
+                  return (
+                    <div className={`border rounded-lg p-3 space-y-2 ${locked ? 'bg-amber-50/40 border-amber-200' : 'bg-[#F9FAFB] border-[#E5E7EB]'}`}>
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-[#374151] inline-flex items-center gap-1">
+                          核采样 (top_p)
+                          {locked && <Lock className="w-3 h-3 text-amber-600" />}
+                        </span>
+                        <span className="font-mono text-[#2563EB] tabular-nums">{currentVal.toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        disabled={readOnly || locked}
+                        value={currentVal}
+                        onChange={(e) => setCfg((p) => ({ ...p, topP: Number(e.target.value) }))}
+                        className="w-full accent-[#2563EB] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      disabled={readOnly}
-                      value={cfg.topP ?? 0.9}
-                      onChange={(e) => setCfg((p) => ({ ...p, topP: Number(e.target.value) }))}
-                      className="w-full accent-[#2563EB] cursor-pointer"
-                    />
-                  </div>
-                )}
+                  );
+                })()}
 
-                {capCat === 'text' && visibleTextParams.max_tokens && (
-                  <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
-                    <label className="block text-xs font-medium text-[#374151]">最大输出长度 (max_tokens)</label>
-                    <input
-                      type="number"
-                      step={128}
-                      min={128}
-                      max={16384}
-                      disabled={readOnly}
-                      value={cfg.maxTokens ?? 2048}
-                      onChange={(e) => setCfg((p) => ({ ...p, maxTokens: Number(e.target.value) }))}
-                      className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded-md bg-white tabular-nums"
-                    />
-                  </div>
-                )}
+                {capCat === 'text' && visibleTextParams.max_tokens && (() => {
+                  const locked = isParamLocked('max_tokens');
+                  const lockedVal = Number(paramGov('max_tokens').effectiveValue ?? cfg.maxTokens ?? 2048);
+                  const currentVal = locked ? lockedVal : (cfg.maxTokens ?? 2048);
+                  return (
+                    <div className={`border rounded-lg p-3 space-y-1.5 ${locked ? 'bg-amber-50/40 border-amber-200' : 'bg-[#F9FAFB] border-[#E5E7EB]'}`}>
+                      <label className="flex items-center justify-between text-xs font-medium text-[#374151]">
+                        <span className="inline-flex items-center gap-1">
+                          最大输出长度 (max_tokens)
+                          {locked && <Lock className="w-3 h-3 text-amber-600" />}
+                        </span>
+                        {locked && <span className="text-[10px] text-amber-700">模型锁定</span>}
+                      </label>
+                      <input
+                        type="number"
+                        step={128}
+                        min={128}
+                        max={16384}
+                        disabled={readOnly || locked}
+                        value={currentVal}
+                        onChange={(e) => setCfg((p) => ({ ...p, maxTokens: Number(e.target.value) }))}
+                        className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded-md bg-white tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
+                      />
+                    </div>
+                  );
+                })()}
 
                 {capCat === 'img' && visibleImgParams.size && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
@@ -2602,33 +2669,60 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
                   ))}
                 </select>
               </div>
-              <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg px-3 py-2">
-                <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-[#374151] font-medium">采样温度</span>
-                  <span className="font-mono text-[#2563EB]">{form.temperature.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.1}
-                  value={form.temperature}
-                  onChange={(e) => setForm((f) => ({ ...f, temperature: Number(e.target.value) }))}
-                  className="w-full accent-[#2563EB]"
-                />
-              </div>
-              <div>
-                <label className="block font-medium text-[#374151] mb-1">最大回复 Tokens</label>
-                <input
-                  type="number"
-                  step={256}
-                  min={256}
-                  max={16384}
-                  value={form.maxTokens}
-                  onChange={(e) => setForm((f) => ({ ...f, maxTokens: Number(e.target.value) }))}
-                  className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-lg tabular-nums"
-                />
-              </div>
+              {(() => {
+                const tempGov = getCapabilityParamGovernanceState(chatBoundModel, selectedCap, 'temperature');
+                if (tempGov.status === 'hidden') return null;
+                const tempLocked = tempGov.status === 'locked';
+                const val = tempLocked ? Number(tempGov.effectiveValue ?? form.temperature) : form.temperature;
+                return (
+                  <div className={`border rounded-lg px-3 py-2 ${tempLocked ? 'bg-amber-50/40 border-amber-200' : 'bg-[#F9FAFB] border-[#E5E7EB]'}`}>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-[#374151] font-medium inline-flex items-center gap-1">
+                        采样温度
+                        {tempLocked && <Lock className="w-3 h-3 text-amber-600" />}
+                      </span>
+                      <span className="font-mono text-[#2563EB]">{val.toFixed(1)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.1}
+                      disabled={tempLocked}
+                      value={val}
+                      onChange={(e) => setForm((f) => ({ ...f, temperature: Number(e.target.value) }))}
+                      className="w-full accent-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                );
+              })()}
+              {(() => {
+                const maxGov = getCapabilityParamGovernanceState(chatBoundModel, selectedCap, 'max_tokens');
+                if (maxGov.status === 'hidden') return null;
+                const maxLocked = maxGov.status === 'locked';
+                const val = maxLocked ? Number(maxGov.effectiveValue ?? form.maxTokens) : form.maxTokens;
+                return (
+                  <div>
+                    <label className="flex items-center justify-between font-medium text-[#374151] mb-1">
+                      <span className="inline-flex items-center gap-1">
+                        最大回复 Tokens
+                        {maxLocked && <Lock className="w-3 h-3 text-amber-600" />}
+                      </span>
+                      {maxLocked && <span className="text-[10px] text-amber-700">模型锁定</span>}
+                    </label>
+                    <input
+                      type="number"
+                      step={256}
+                      min={256}
+                      max={16384}
+                      disabled={maxLocked}
+                      value={val}
+                      onChange={(e) => setForm((f) => ({ ...f, maxTokens: Number(e.target.value) }))}
+                      className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-lg tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

@@ -19,6 +19,10 @@ import {
   validateDeploymentPreflight,
 } from '../utils/deploymentPlanner';
 import { formatDateTime } from '../utils/formatDate';
+import {
+  buildModelGovernanceMetadata,
+  resolveEffectiveRuntimeGovernance,
+} from '../utils/modelGovernance';
 
 export interface DemoApiRequest {
   method: string;
@@ -198,7 +202,9 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
         owned_by: m.provider,
         alias: m.alias,
         type: m.type,
+        is_open_source: m.isOpenSource,
         max_context: m.maxContext,
+        governance: buildModelGovernanceMetadata(m),
       }));
     return {
       status: 200,
@@ -260,6 +266,51 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
       };
     }
 
+    const explicitChatOverrides: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(body)) {
+      if (!['model', 'messages', 'tools', 'tool_choice', 'user'].includes(k) && v !== undefined) {
+        explicitChatOverrides[k] = v;
+      }
+    }
+    const chatGov = resolveEffectiveRuntimeGovernance({
+      model: modelCfg,
+      requestOverrides: explicitChatOverrides,
+      requestedFeatures: {
+        functionCalling: Array.isArray(body.tools) && body.tools.length > 0 ? true : undefined,
+        structuredOutputs: body.response_format && typeof body.response_format === 'object' ? true : undefined,
+      },
+      capturedAt: formatDateTime(),
+    });
+    if (!chatGov.ok) {
+      const failedTask: TaskRecord = {
+        id: taskId,
+        createTime: formatDateTime(),
+        appType: 'chat',
+        appId: `model:${modelId}`,
+        appName: `模型网关 · ${modelCfg.alias}`,
+        businessLine: auth.biz.name,
+        status: 'failed',
+        errorCode: chatGov.errorCode,
+        errorMessage: `${chatGov.message} ${chatGov.remediationHint}`,
+        durationMs: 8,
+        inputSummary: inGuard.sanitizedText.slice(0, 80),
+        modelId,
+        modelSnapshot: chatGov.modelSnapshot,
+        estimatedTokens: 0,
+        estimatedCredits: 0,
+      };
+      return {
+        status: chatGov.httpStatus,
+        ok: false,
+        body: {
+          error: { code: chatGov.errorCode, message: chatGov.message, hint: chatGov.remediationHint },
+          request_id: requestId,
+          task_id: taskId,
+        },
+        nextDb: { ...inGuard.nextDb, tasks: [failedTask, ...inGuard.nextDb.tasks].slice(0, 500) },
+      };
+    }
+
     const latencyMs = 165;
     const rawContent = buildDemoModelOutput({
       category: 'text',
@@ -316,6 +367,7 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
       inputSummary: inGuard.sanitizedText.slice(0, 80),
       outputSummary: outGuard.sanitizedText.slice(0, 140),
       modelId,
+      modelSnapshot: chatGov.modelSnapshot,
       estimatedTokens: totalTokens,
       estimatedCredits: Number(((totalTokens / 1000) * 1.1).toFixed(2)),
       trace: {
@@ -333,7 +385,8 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
         guardrailMs: inGuard.guardrailMs + outGuard.guardrailMs,
         guardrailStatus,
         guardrailHits: allHits,
-        requestPayload: body,
+        enforcedLockedParams: chatGov.enforcedLockedParams.length > 0 ? chatGov.enforcedLockedParams : undefined,
+        requestPayload: { ...body, effectiveParams: chatGov.effectiveParams },
         responsePayload: responseBody,
       },
     };
@@ -369,6 +422,77 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
     const capObj = db.capabilities.find((c) => c.id === capId);
     const category = (capObj?.category || (capId.split('/')[0] as CapabilityCategory) || 'text') as CapabilityCategory;
     const modelId = capObj?.baseModel || 'gpt-4o';
+    const modelObj = db.models.find((m) => m.id === modelId);
+
+    const requestParamOverrides: Record<string, unknown> = {
+      ...(body.parameters && typeof body.parameters === 'object' ? (body.parameters as Record<string, unknown>) : {}),
+      ...(body.overrides && typeof body.overrides === 'object' ? (body.overrides as Record<string, unknown>) : {}),
+    };
+    for (const directKey of ['temperature', 'top_p', 'max_tokens', 'top_k', 'seed', 'reasoning_effort', 'size', 'voice', 'speed', 'duration']) {
+      if (body[directKey] !== undefined) requestParamOverrides[directKey] = body[directKey];
+    }
+    const appGov = resolveEffectiveRuntimeGovernance({
+      model: modelObj,
+      capability: capObj,
+      requestOverrides: requestParamOverrides,
+      appOverrides: {
+        ...(targetApp.config?.temperature !== undefined ? { temperature: targetApp.config.temperature } : {}),
+        ...(targetApp.config?.topP !== undefined ? { top_p: targetApp.config.topP } : {}),
+        ...(targetApp.config?.maxTokens !== undefined ? { max_tokens: targetApp.config.maxTokens } : {}),
+        ...(targetApp.config?.extraParams || {}),
+      },
+      requestedFeatures: body.response_format ? { structuredOutputs: true } : undefined,
+      capturedAt: formatDateTime(),
+    });
+    if (!appGov.ok) {
+      const failedTask: TaskRecord = {
+        id: taskId,
+        createTime: formatDateTime(),
+        appType: 'simple',
+        appId,
+        appName: targetApp.name,
+        businessLine: auth.biz.name,
+        status: 'failed',
+        errorCode: appGov.errorCode || 'ERR_MODEL_PARAM_DISABLED',
+        errorMessage: appGov.message,
+        durationMs: 12,
+        inputSummary: rawInput.slice(0, 80),
+        modelId,
+        modelSnapshot: appGov.modelSnapshot,
+        trace: {
+          requestId,
+          endpoint: `/v1/apps/${appId}/invoke`,
+          httpMethod: 'POST',
+          httpStatus: appGov.httpStatus || 400,
+          authSource: 'api_token',
+          clientIp: 'browser-local',
+          channelName: 'Demo 本地开放网关',
+          ttftMs: 0,
+          guardrailMs: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+          guardrailStatus: 'passed',
+          guardrailHits: [],
+          requestPayload: body,
+          responsePayload: { error: { code: appGov.errorCode, message: appGov.message, hint: appGov.remediationHint } },
+        },
+      };
+      return {
+        status: appGov.httpStatus || 400,
+        ok: false,
+        body: {
+          error: {
+            code: appGov.errorCode || 'ERR_MODEL_PARAM_DISABLED',
+            message: appGov.message,
+            remediation_hint: appGov.remediationHint,
+          },
+          request_id: requestId,
+          task_id: taskId,
+        },
+        nextDb: { ...db, tasks: [failedTask, ...db.tasks].slice(0, 500) },
+      };
+    }
 
     const inGuard = runDemoGuardrail(db, {
       text: rawInput,
@@ -394,6 +518,7 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
         durationMs: inGuard.guardrailMs,
         inputSummary: rawInput.slice(0, 80),
         modelId,
+        modelSnapshot: appGov.modelSnapshot,
       };
       return {
         status: 403,
@@ -434,6 +559,7 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
       status: 'completed',
       model: modelId,
       output: outGuard.sanitizedText,
+      effective_params: appGov.effectiveParams,
       usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens },
       latency_ms: latencyMs,
       guardrail_status: guardrailStatus,
@@ -453,6 +579,7 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
       inputSummary: inGuard.sanitizedText.slice(0, 80),
       outputSummary: outGuard.sanitizedText.slice(0, 140),
       modelId,
+      modelSnapshot: appGov.modelSnapshot,
       estimatedTokens: totalTokens,
       estimatedCredits: Number(((totalTokens / 1000) * 1.2).toFixed(2)),
       trace: {
@@ -470,7 +597,8 @@ export function executeDemoLocalApi(db: PlatformDatabase, req: DemoApiRequest): 
         guardrailMs: inGuard.guardrailMs + outGuard.guardrailMs,
         guardrailStatus,
         guardrailHits: allHits,
-        requestPayload: body,
+        enforcedLockedParams: appGov.enforcedLockedParams.length > 0 ? appGov.enforcedLockedParams : undefined,
+        requestPayload: { ...body, effectiveParams: appGov.effectiveParams },
         responsePayload: responseBody,
       },
     };

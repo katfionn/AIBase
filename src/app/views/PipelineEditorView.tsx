@@ -11,11 +11,13 @@ import {
   ArrowRight,
   CheckCircle2,
   AlertTriangle,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
 import type { PipelineApp, PipelineStage, CapabilityCategory } from '../types/platform';
 import { formatDateTime } from '../utils/formatDate';
+import { getCapabilityParamGovernanceState } from '../utils/modelGovernance';
 
 interface PipelineEditorViewProps {
   pipeline: PipelineApp;
@@ -528,42 +530,65 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                     />
                   </div>
 
-                  {/* 按能力中心已开放的参数动态渲染 */}
+                  {/* 按模型治理与能力中心开放状态动态渲染 */}
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-[#4B5563]">
-                    {cat === 'text' && enabledSet.has('temperature') && (
-                      <label className="flex items-center gap-1.5">
-                        温度
-                        <input
-                          type="number"
-                          step={0.1}
-                          min={0}
-                          max={2}
-                          value={stage.params?.temperature ?? 0.6}
-                          onChange={(e) =>
-                            updateStage(stage.id, {
-                              params: { ...stage.params, temperature: Number(e.target.value) },
-                            })
-                          }
-                          className="w-16 px-1.5 py-1 border border-[#D1D5DB] rounded tabular-nums"
-                        />
-                      </label>
-                    )}
-                    {cat === 'text' && enabledSet.has('max_tokens') && (
-                      <label className="flex items-center gap-1.5">
-                        最大 Tokens
-                        <input
-                          type="number"
-                          step={128}
-                          value={stage.params?.max_tokens ?? 1024}
-                          onChange={(e) =>
-                            updateStage(stage.id, {
-                              params: { ...stage.params, max_tokens: Number(e.target.value) },
-                            })
-                          }
-                          className="w-20 px-1.5 py-1 border border-[#D1D5DB] rounded tabular-nums"
-                        />
-                      </label>
-                    )}
+                    {cat === 'text' && (() => {
+                      const stageModel = cap?.baseModel ? db.models.find((m) => m.id === cap.baseModel) : undefined;
+                      const tempGov = getCapabilityParamGovernanceState(stageModel, cap, 'temperature');
+                      const maxGov = getCapabilityParamGovernanceState(stageModel, cap, 'max_tokens');
+                      const showTemp = tempGov.status === 'locked' || (tempGov.status !== 'hidden' && enabledSet.has('temperature'));
+                      const showMax = maxGov.status === 'locked' || (maxGov.status !== 'hidden' && enabledSet.has('max_tokens'));
+                      return (
+                        <>
+                          {showTemp && (
+                            <label className="flex items-center gap-1.5">
+                              <span>温度</span>
+                              {tempGov.status === 'locked' && <Lock className="w-3 h-3 text-amber-600" />}
+                              <input
+                                type="number"
+                                step={0.1}
+                                min={0}
+                                max={2}
+                                disabled={tempGov.status === 'locked'}
+                                value={
+                                  tempGov.status === 'locked'
+                                    ? Number(tempGov.effectiveValue ?? stage.params?.temperature ?? 0.6)
+                                    : (stage.params?.temperature ?? 0.6)
+                                }
+                                onChange={(e) =>
+                                  updateStage(stage.id, {
+                                    params: { ...stage.params, temperature: Number(e.target.value) },
+                                  })
+                                }
+                                className="w-16 px-1.5 py-1 border border-[#D1D5DB] rounded tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
+                              />
+                            </label>
+                          )}
+                          {showMax && (
+                            <label className="flex items-center gap-1.5">
+                              <span>最大 Tokens</span>
+                              {maxGov.status === 'locked' && <Lock className="w-3 h-3 text-amber-600" />}
+                              <input
+                                type="number"
+                                step={128}
+                                disabled={maxGov.status === 'locked'}
+                                value={
+                                  maxGov.status === 'locked'
+                                    ? Number(maxGov.effectiveValue ?? stage.params?.max_tokens ?? 1024)
+                                    : (stage.params?.max_tokens ?? 1024)
+                                }
+                                onChange={(e) =>
+                                  updateStage(stage.id, {
+                                    params: { ...stage.params, max_tokens: Number(e.target.value) },
+                                  })
+                                }
+                                className="w-20 px-1.5 py-1 border border-[#D1D5DB] rounded tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
+                              />
+                            </label>
+                          )}
+                        </>
+                      );
+                    })()}
                     {cat === 'img' && enabledSet.has('size') && (
                       <label className="flex items-center gap-1.5">
                         尺寸

@@ -15,7 +15,6 @@ import {
   Download,
   Upload,
   RefreshCw,
-  ChevronRight,
   Shield,
   CheckCircle2,
   UserPlus,
@@ -23,6 +22,12 @@ import {
   FolderOpen,
   Send,
   Unlink,
+  Settings2,
+  Bookmark,
+  ShieldAlert,
+  Briefcase,
+  Cpu,
+  BookOpen,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlatform } from '../store/platformStore';
@@ -37,6 +42,7 @@ import {
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { StorageArchitecturePanel } from '../components/platform/StorageArchitecturePanel';
+import { OgSettingsHubCard } from '../components/obsidian/OgSettingsHubCard';
 
 type SettingsSection = 'hub' | 'notifications' | 'members' | 'storage';
 
@@ -67,9 +73,11 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function SystemSettingsView({
   onClose,
   initialSection = 'hub',
+  onNavigateModule,
 }: {
   onClose: () => void;
   initialSection?: SettingsSection;
+  onNavigateModule?: (target: 'business' | 'model-registry' | 'ai-presets' | 'ai-rules' | 'data-kb' | 'organization') => void;
 }) {
   const {
     db,
@@ -322,93 +330,162 @@ export function SystemSettingsView({
     toast.success(`${label}已复制`);
   };
 
-  // === 1. 全局设置枢纽页 ===
+  // === 1. 全局设置枢纽页（分组卡片 + 图标磁贴） ===
   if (section === 'hub') {
     return (
-      <div className="h-full overflow-y-auto bg-[#F7F8FA] p-6 lg:p-8">
-        <div className="max-w-5xl mx-auto space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-            <h2 className="text-lg font-semibold text-slate-900">系统设置</h2>
+      <div className="h-full overflow-y-auto p-2 sm:p-4">
+        <div className="max-w-5xl mx-auto space-y-5">
+          <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div>
+              <h2 className="text-lg font-semibold text-[#e6e9f2]">系统设置</h2>
+              <p className="text-xs text-[#a6abba] mt-0.5">
+                按业务域集中管理系统通知、告警策略、存储快照及全局治理入口
+              </p>
+            </div>
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 text-xs font-medium text-[#cbd5e1] bg-white/[0.05] border border-white/15 rounded-lg hover:bg-white/[0.1] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeft size={14} /> 返回控制台
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <button
-              type="button"
-              onClick={() => setSection('notifications')}
-              className="text-left bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 transition-colors group"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Bell size={18} />
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-blue-600 transition-colors" />
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900">通知设置</h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                配置飞书 API、钉钉 API、企微机器人回调及自定义 Webhook 告警通道与限流频率
-              </p>
-              <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 tabular-nums">
-                已配置 <span className="font-semibold text-slate-800">{db.notifications.length}</span> 个通道
-              </div>
-            </button>
+          <OgSettingsHubCard
+            title="业务管理"
+            accent="blue"
+            items={[
+              {
+                id: 'notif-channels',
+                label: '通知设置',
+                description: `已配置 ${db.notifications.length} 个飞书/钉钉/企微/Webhook 通知渠道`,
+                icon: <Bell className="w-6 h-6" />,
+                tileTone: 'emerald',
+                badge: db.notifications.length > 0 ? String(db.notifications.length) : undefined,
+                onClick: () => {
+                  setNotifSubTab('channels');
+                  setSection('notifications');
+                },
+              },
+              {
+                id: 'alert-rules',
+                label: '告警策略',
+                description: `已配置 ${db.alertRules.length} 条任务失败自动推送规则`,
+                icon: <ShieldAlert className="w-6 h-6" />,
+                tileTone: 'blue',
+                badge: db.alertRules.length > 0 ? String(db.alertRules.length) : undefined,
+                onClick: () => {
+                  setNotifSubTab('rules');
+                  setSection('notifications');
+                },
+              },
+              {
+                id: 'biz-lines',
+                label: '业务线授权',
+                description: '管理业务线 API 密钥与接口调用开关',
+                icon: <Briefcase className="w-6 h-6" />,
+                tileTone: 'neutral',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('business');
+                  else onClose();
+                },
+              },
+            ]}
+          />
 
-            <button
-              type="button"
-              onClick={() => setSection('members')}
-              className="text-left bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 transition-colors group"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-                  <Users size={18} />
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-blue-600 transition-colors" />
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900">成员管理</h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                邀请成员邮箱并分配角色权限，新成员首次登录时设置密码
-              </p>
-              <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 tabular-nums">
-                成员总数 <span className="font-semibold text-slate-800">{db.users.length}</span> · 待激活{' '}
-                <span className="font-semibold text-amber-700">
-                  {db.users.filter((u) => u.status === 'invited').length}
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSection('storage')}
-              className="text-left bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 transition-colors group"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                  <Database size={18} />
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-blue-600 transition-colors" />
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900">数据备份与恢复</h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                导出或导入平台全量配置快照，支持一键恢复默认数据
-              </p>
-              <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
-                存储模式：
-                <span className="font-semibold text-slate-800 ml-1">
-                  {runtimeMode === 'production'
-                    ? '生产服务端存储'
+          <OgSettingsHubCard
+            title="应用管理"
+            accent="purple"
+            items={[
+              {
+                id: 'model-governance',
+                label: '模型治理',
+                description: '配置底层模型能力、调用超参数与渠道同步治理策略',
+                icon: <Settings2 className="w-6 h-6" />,
+                tileTone: 'neutral',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('model-registry');
+                  else onClose();
+                },
+              },
+              {
+                id: 'storage-backup',
+                label: '数据存储',
+                description:
+                  runtimeMode === 'production'
+                    ? '生产服务端存储与全量快照备份'
                     : localDirStatus.bound && localDirStatus.dirName
                     ? `本地目录 (${localDirStatus.dirName})`
-                    : '浏览器本地库'}
-                </span>
-              </div>
-            </button>
-          </div>
+                    : '浏览器本地库与目录挂载',
+                icon: <Database className="w-6 h-6" />,
+                tileTone: 'neutral',
+                onClick: () => setSection('storage'),
+              },
+              {
+                id: 'guardrails',
+                label: '安全护栏',
+                description: '管理输入输出敏感词与合规过滤规则',
+                icon: <Shield className="w-6 h-6" />,
+                tileTone: 'purple',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('ai-rules');
+                  else onClose();
+                },
+              },
+            ]}
+          />
+
+          <OgSettingsHubCard
+            title="AI能力中心"
+            accent="orange"
+            items={[
+              {
+                id: 'members-org',
+                label: '成员权限',
+                description: `组织共 ${db.users.length} 名成员`,
+                icon: <Users className="w-6 h-6" />,
+                tileTone: 'neutral',
+                badge: String(db.users.length),
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('organization');
+                  else setSection('members');
+                },
+              },
+              {
+                id: 'prompt-presets',
+                label: '预设管理',
+                description: '统一维护跨模态提示词模板资产',
+                icon: <Bookmark className="w-6 h-6" />,
+                tileTone: 'orange',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('ai-presets');
+                  else onClose();
+                },
+              },
+              {
+                id: 'kb-vectors',
+                label: '知识库管理',
+                description: '维护检索增强文档库与分段索引',
+                icon: <BookOpen className="w-6 h-6" />,
+                tileTone: 'cyan',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('data-kb');
+                  else onClose();
+                },
+              },
+              {
+                id: 'model-channels',
+                label: '模型渠道',
+                description: '管理多厂商代理渠道与元数据同步',
+                icon: <Cpu className="w-6 h-6" />,
+                tileTone: 'neutral',
+                onClick: () => {
+                  if (onNavigateModule) onNavigateModule('model-registry');
+                  else onClose();
+                },
+              },
+            ]}
+          />
         </div>
       </div>
     );
