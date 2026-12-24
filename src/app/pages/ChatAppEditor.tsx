@@ -98,7 +98,7 @@ export function ChatAppEditor({ app, onBack, onSave }: ChatAppEditorProps) {
           <button onClick={onBack} className="mr-3 p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-800 transition-colors shrink-0">
             ←
           </button>
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-100 to-teal-100 flex items-center justify-center mr-3 text-emerald-600 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500/25 to-teal-500/20 border border-emerald-400/30 flex items-center justify-center mr-3 text-emerald-300 shrink-0">
             <MessageSquare size={16} />
           </div>
           <div className="min-w-0">

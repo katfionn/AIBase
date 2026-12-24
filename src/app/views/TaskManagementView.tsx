@@ -19,6 +19,7 @@ import { usePlatform } from '../store/platformStore';
 import { TASK_ERROR_CODES, type AppType, type DatasetSample, type TaskRecord, type TaskStatus } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { inferModalityFromModel } from '../utils/multimodalEvaluation';
+import { OgSelect } from '../components/obsidian/OgSelect';
 
 const APP_TYPE_LABEL: Record<AppType, string> = {
   simple: '简单应用',
@@ -173,7 +174,7 @@ export function TaskManagementView() {
   return (
     <div className="space-y-4">
       {/* 顶部标题与状态 Tab */}
-      <div className="bg-white border border-[#E5E7EB] rounded-lg px-5 pt-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-2xl px-5 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
           <h1 className="text-base font-semibold text-[#111827]">任务管理</h1>
           <div className="flex items-center gap-4 text-xs tabular-nums">
@@ -198,7 +199,7 @@ export function TaskManagementView() {
                   setRefreshing(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[#D1D5DB] rounded bg-white text-[#374151] hover:bg-[#F9FAFB] cursor-pointer disabled:opacity-60"
+              className="og-btn-ghost h-8 px-3 text-xs disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               刷新
@@ -277,21 +278,20 @@ export function TaskManagementView() {
 
           <div>
             <label className="block text-xs text-[#6B7280] mb-1">业务线</label>
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="按业务线筛选"
               value={bizQuery}
-              onChange={(e) => {
-                setBizQuery(e.target.value);
+              onChange={(val) => {
+                setBizQuery(val);
                 setPage(1);
               }}
-              className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded bg-white focus:outline-none focus:border-[#2563EB]"
-            >
-              <option value="">全部业务线</option>
-              {bizLineOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '全部业务线' },
+                ...bizLineOptions.map((name) => ({ value: name, label: name })),
+              ]}
+              className="w-full"
+            />
           </div>
 
           <div>
@@ -303,26 +303,29 @@ export function TaskManagementView() {
                 setPage(1);
               }}
               placeholder="模糊搜索应用名"
-              className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+              className="w-full h-8 px-2.5 text-xs border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
             />
           </div>
 
           <div>
             <label className="block text-xs text-[#6B7280] mb-1">应用类型</label>
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="按应用类型筛选"
               value={appTypeQuery}
-              onChange={(e) => {
-                setAppTypeQuery(e.target.value as '' | AppType);
+              onChange={(val) => {
+                setAppTypeQuery(val as '' | AppType);
                 setPage(1);
               }}
-              className="w-full px-2.5 py-1.5 text-xs border border-[#D1D5DB] rounded bg-white focus:outline-none focus:border-[#2563EB]"
-            >
-              <option value="">全部类型</option>
-              <option value="simple">简单应用</option>
-              <option value="workflow">工作流应用</option>
-              <option value="pipeline">管道流应用</option>
-              <option value="chat">对话型应用</option>
-            </select>
+              options={[
+                { value: '', label: '全部类型' },
+                { value: 'simple', label: '简单应用' },
+                { value: 'workflow', label: '工作流应用' },
+                { value: 'pipeline', label: '管道流应用' },
+                { value: 'chat', label: '对话型应用' },
+              ]}
+              className="w-full"
+            />
           </div>
 
           {activeTab === 'failed' ? (

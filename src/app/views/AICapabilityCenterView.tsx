@@ -11,6 +11,7 @@ import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { GroupedModelSelect } from '../components/models/GroupedModelSelect';
 import { ProviderIcon } from '../components/models/ProviderIcon';
+import { OgSelect } from '../components/obsidian/OgSelect';
 import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
 import {
   getCapabilityParamGovernanceState,
@@ -429,21 +430,20 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
             className="h-8 pl-8 pr-3 w-56 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
           />
         </div>
-        <select
+        <OgSelect
+          size="sm"
+          ariaLabel="按供应商筛选"
           value={queryProvider}
-          onChange={(e) => {
-            setQueryProvider(e.target.value);
+          onChange={(val) => {
+            setQueryProvider(val);
             setPage(1);
           }}
-          className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-        >
-          <option value="">全部供应商</option>
-          {providers.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: '全部供应商' },
+            ...providers.map((p) => ({ value: p, label: p })),
+          ]}
+          className="w-36"
+        />
         <button
           type="button"
           onClick={() => {
@@ -451,7 +451,7 @@ export function AICapabilityCategoryView({ category }: { category: CapabilityCat
             setQueryProvider('');
             setPage(1);
           }}
-          className="h-8 px-3 text-xs text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
+          className="og-btn-ghost h-8 px-3 text-xs"
         >
           <RotateCcw size={13} /> 重置
         </button>

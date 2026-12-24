@@ -27,6 +27,7 @@ import {
 } from '../types/platform';
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
+import { OgSelect } from '../components/obsidian/OgSelect';
 
 const SCOPE_LABEL: Record<GuardrailRule['scope'], string> = {
   all: '全部能力',
@@ -59,10 +60,10 @@ const MATCH_TYPE_LABEL: Record<GuardrailMatchType, string> = {
 };
 
 const SEVERITY_META: Record<GuardrailSeverity, { label: string; cls: string }> = {
-  critical: { label: '严重', cls: 'bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]' },
-  high: { label: '高危', cls: 'bg-[#FFF7ED] text-[#C2410C] border border-[#FED7AA]' },
-  medium: { label: '中危', cls: 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]' },
-  low: { label: '低危', cls: 'bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]' },
+  critical: { label: '严重', cls: 'bg-red-500/15 text-red-300 border border-red-400/35' },
+  high: { label: '高危', cls: 'bg-orange-500/15 text-orange-300 border border-orange-400/35' },
+  medium: { label: '中危', cls: 'bg-amber-500/15 text-amber-300 border border-amber-400/35' },
+  low: { label: '低危', cls: 'bg-white/[0.06] text-[#a6abba] border border-white/[0.12]' },
 };
 
 const ACTION_META: Record<GuardrailRule['action'], { label: string; cls: string }> = {
@@ -370,17 +371,17 @@ export function GuardrailRulesView() {
   return (
     <div className="space-y-4">
       {/* 顶栏 */}
-      <div className="bg-white border border-[#E5E7EB] rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border border-[#E5E7EB] rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-6">
           <h1 className="text-base font-semibold text-[#111827]">规则管理</h1>
           <div className="flex items-center gap-1 border-l border-[#E5E7EB] pl-5 text-xs">
             <button
               type="button"
               onClick={() => setActiveTab('policies')}
-              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 rounded-[10px] font-medium cursor-pointer transition-colors ${
                 activeTab === 'policies'
-                  ? 'bg-[#EFF6FF] text-[#2563EB]'
-                  : 'text-[#4B5563] hover:bg-[#F3F4F6]'
+                  ? 'bg-[#4d8eff]/18 text-[#93c5fd] border border-[#4d8eff]/35'
+                  : 'text-[#a6abba] hover:text-white hover:bg-white/[0.06] border border-transparent'
               }`}
             >
               防护策略 ({db.guardrailRules.length})
@@ -388,10 +389,10 @@ export function GuardrailRulesView() {
             <button
               type="button"
               onClick={() => setActiveTab('logs')}
-              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 rounded-[10px] font-medium cursor-pointer transition-colors ${
                 activeTab === 'logs'
-                  ? 'bg-[#EFF6FF] text-[#2563EB]'
-                  : 'text-[#4B5563] hover:bg-[#F3F4F6]'
+                  ? 'bg-[#4d8eff]/18 text-[#93c5fd] border border-[#4d8eff]/35'
+                  : 'text-[#a6abba] hover:text-white hover:bg-white/[0.06] border border-transparent'
               }`}
             >
               拦截审计日志 ({(db.guardrailLogs || []).length})
@@ -404,7 +405,7 @@ export function GuardrailRulesView() {
               type="button"
               onClick={handleRefreshLogs}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D1D5DB] rounded-md bg-white text-[#374151] hover:bg-[#F9FAFB] cursor-pointer disabled:opacity-60"
+              className="og-btn-ghost h-8 px-3 text-xs disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               刷新日志
@@ -413,7 +414,7 @@ export function GuardrailRulesView() {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md cursor-pointer"
+            className="og-btn-primary h-8 px-3.5 text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             新建策略
@@ -458,40 +459,45 @@ export function GuardrailRulesView() {
                 <span>风控策略双向沙箱</span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
+                <OgSelect
+                  size="sm"
+                  ariaLabel="检测阶段"
                   value={sampleStage}
-                  onChange={(e) => setSampleStage(e.target.value as 'input' | 'output')}
-                  className="px-2.5 py-1 border border-[#D1D5DB] rounded bg-white"
-                >
-                  <option value="input">输入前检测</option>
-                  <option value="output">输出后检测</option>
-                </select>
-                <select
+                  onChange={(val) => setSampleStage(val as 'input' | 'output')}
+                  options={[
+                    { value: 'input', label: '输入前检测' },
+                    { value: 'output', label: '输出后检测' },
+                  ]}
+                  className="w-28"
+                />
+                <OgSelect
+                  size="sm"
+                  ariaLabel="业务线范围"
                   value={sampleBizLineId}
-                  onChange={(e) => setSampleBizLineId(e.target.value)}
-                  className="px-2.5 py-1 border border-[#D1D5DB] rounded bg-white"
-                >
-                  <option value="">全局业务线</option>
-                  {db.businessLines.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  onChange={setSampleBizLineId}
+                  options={[
+                    { value: '', label: '全局业务线' },
+                    ...db.businessLines.map((b) => ({ value: b.id, label: b.name })),
+                  ]}
+                  className="w-36"
+                />
+                <OgSelect
+                  size="sm"
+                  ariaLabel="能力场景"
                   value={sampleScope}
-                  onChange={(e) => setSampleScope(e.target.value as CapabilityCategory)}
-                  className="px-2.5 py-1 border border-[#D1D5DB] rounded bg-white"
-                >
-                  <option value="text">文本场景</option>
-                  <option value="img">生图场景</option>
-                  <option value="audio">音频场景</option>
-                  <option value="video">视频场景</option>
-                </select>
+                  onChange={(val) => setSampleScope(val as CapabilityCategory)}
+                  options={[
+                    { value: 'text', label: '文本场景' },
+                    { value: 'img', label: '生图场景' },
+                    { value: 'audio', label: '音频场景' },
+                    { value: 'video', label: '视频场景' },
+                  ]}
+                  className="w-28"
+                />
                 <button
                   type="button"
                   onClick={handleRecordSandboxLog}
-                  className="px-2.5 py-1 border border-[#D1D5DB] rounded bg-white hover:bg-[#F9FAFB] text-[#374151] cursor-pointer"
+                  className="og-btn-ghost h-8 px-3 text-xs"
                 >
                   写入演练日志
                 </button>
@@ -544,7 +550,7 @@ export function GuardrailRulesView() {
                     {testOutcome.matchedRules.map((r) => (
                       <span
                         key={r.id}
-                        className="px-2 py-0.5 rounded bg-white/80 border border-black/10 text-[11px] text-[#374151]"
+                        className="px-2 py-0.5 rounded-md bg-[#070b16]/65 border border-white/[0.12] text-[11px] text-[#e6e9f2]"
                       >
                         {r.name} · {ACTION_META[r.action].label}
                       </span>
@@ -552,19 +558,20 @@ export function GuardrailRulesView() {
                   </div>
                 )}
                 {testOutcome.blocked && testOutcome.blockMessage && (
-                  <div className="text-[11px] text-[#991B1B]">
+                  <div className="text-[11px] text-[#fca5a5]">
                     拒答提示：{testOutcome.blockMessage}
                   </div>
                 )}
-                <div className="text-[#374151] font-mono text-[11px] break-all bg-white/70 rounded px-2.5 py-1.5 border border-black/5">
-                  脱敏后文本：{testOutcome.sanitizedText || '（空）'}
+                <div className="text-[#cbd5e1] font-mono text-[11px] leading-relaxed break-all bg-[#070b16]/72 rounded-[10px] px-3 py-2 border border-white/[0.10] shadow-[inset_0_1px_2px_rgba(0,0,0,0.32)]">
+                  <span className="text-[#8892a8] select-none">脱敏后文本：</span>
+                  {testOutcome.sanitizedText || '（空）'}
                 </div>
               </div>
             </div>
           </div>
 
           {/* 策略筛选条 */}
-          <div className="bg-white border border-[#E5E7EB] rounded-lg p-3.5 flex flex-wrap items-center gap-3 text-xs">
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-3.5 flex flex-wrap items-center gap-2.5 text-xs">
             <div className="relative w-64">
               <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -574,50 +581,59 @@ export function GuardrailRulesView() {
                   setPage(1);
                 }}
                 placeholder="搜索策略名称、表达式或说明"
-                className="w-full pl-8 pr-2.5 py-1.5 border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
+                className="w-full h-8 pl-8 pr-2.5 border border-[#D1D5DB] rounded-[10px] focus:outline-none focus:border-[#2563EB]"
               />
             </div>
-            <select
+            <OgSelect
+              size="sm"
+              ariaLabel="按策略分类筛选"
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value as '' | GuardrailCategory);
+              onChange={(val) => {
+                setCategoryFilter(val as '' | GuardrailCategory);
                 setPage(1);
               }}
-              className="px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
-            >
-              <option value="">全部策略分类</option>
-              <option value="content_safety">内容合规</option>
-              <option value="pii">隐私脱敏</option>
-              <option value="prompt_injection">注入防御</option>
-              <option value="rate_limit">长度限流</option>
-              <option value="output_compliance">输出审查</option>
-            </select>
-            <select
+              options={[
+                { value: '', label: '全部策略分类' },
+                { value: 'content_safety', label: '内容合规' },
+                { value: 'pii', label: '隐私脱敏' },
+                { value: 'prompt_injection', label: '注入防御' },
+                { value: 'rate_limit', label: '长度限流' },
+                { value: 'output_compliance', label: '输出审查' },
+              ]}
+              className="w-36"
+            />
+            <OgSelect
+              size="sm"
+              ariaLabel="按检测阶段筛选"
               value={stageFilter}
-              onChange={(e) => {
-                setStageFilter(e.target.value as '' | GuardrailStage);
+              onChange={(val) => {
+                setStageFilter(val as '' | GuardrailStage);
                 setPage(1);
               }}
-              className="px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
-            >
-              <option value="">全部检测阶段</option>
-              <option value="input">仅输入</option>
-              <option value="output">仅输出</option>
-              <option value="both">输入+输出</option>
-            </select>
-            <select
+              options={[
+                { value: '', label: '全部检测阶段' },
+                { value: 'input', label: '仅输入' },
+                { value: 'output', label: '仅输出' },
+                { value: 'both', label: '输入+输出' },
+              ]}
+              className="w-32"
+            />
+            <OgSelect
+              size="sm"
+              ariaLabel="按处置动作筛选"
               value={actionFilter}
-              onChange={(e) => {
-                setActionFilter(e.target.value as '' | GuardrailRule['action']);
+              onChange={(val) => {
+                setActionFilter(val as '' | GuardrailRule['action']);
                 setPage(1);
               }}
-              className="px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
-            >
-              <option value="">全部处置动作</option>
-              <option value="block">阻断请求</option>
-              <option value="mask">自动脱敏</option>
-              <option value="warn">仅记录告警</option>
-            </select>
+              options={[
+                { value: '', label: '全部处置动作' },
+                { value: 'block', label: '阻断请求' },
+                { value: 'mask', label: '自动脱敏' },
+                { value: 'warn', label: '仅记录告警' },
+              ]}
+              className="w-32"
+            />
             {(query || categoryFilter || stageFilter || actionFilter) && (
               <button
                 type="button"
@@ -628,7 +644,7 @@ export function GuardrailRulesView() {
                   setActionFilter('');
                   setPage(1);
                 }}
-                className="px-2.5 py-1.5 border border-[#D1D5DB] rounded text-[#4B5563] hover:bg-[#F9FAFB] inline-flex items-center gap-1 cursor-pointer"
+                className="og-btn-ghost h-8 px-3 text-xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 重置

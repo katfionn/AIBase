@@ -270,7 +270,7 @@ export function WorkflowAppEditor({ app, onBack, onSave }: WorkflowAppEditorProp
           <button onClick={onBack} className="mr-3 p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-800 transition-colors shrink-0">
             ←
           </button>
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-100 to-indigo-100 flex items-center justify-center mr-3 text-purple-600 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-500/25 to-indigo-500/20 border border-purple-400/30 flex items-center justify-center mr-3 text-purple-300 shrink-0">
             <Workflow size={16} />
           </div>
           <div className="min-w-0">

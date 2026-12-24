@@ -649,7 +649,7 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
 
                   {detail && (
                     <div className="bg-[#ECFDF5] border border-[#A7F3D0] rounded p-2.5 text-[11px] text-[#065F46] space-y-1.5">
-                      <div className="text-[10px] font-mono text-[#047857] bg-white/70 rounded px-2 py-1">
+                      <div className="text-[10px] font-mono text-[#6ee7b7] bg-[#070b16]/72 border border-white/[0.10] rounded-lg px-2.5 py-1.5">
                         实际传入 Prompt：{detail.renderedPrompt}
                       </div>
                       <div className="flex items-start gap-2">

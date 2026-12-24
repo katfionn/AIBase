@@ -23,6 +23,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { OgSelect } from '../components/obsidian/OgSelect';
 import { usePlatform } from '../store/platformStore';
 import type { AppType } from '../types/platform';
 
@@ -191,36 +192,38 @@ export function AnalyticsReportView() {
   return (
     <div className="h-full overflow-y-auto space-y-4">
       {/* 顶部栏 */}
-      <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border border-slate-200 rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-slate-900">数据报表</h2>
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
+          <OgSelect
+            size="sm"
+            ariaLabel="按业务线筛选报表"
             value={bizFilter}
-            onChange={(e) => setBizFilter(e.target.value)}
-            className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-          >
-            <option value="">全部业务线</option>
-            {bizOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={setBizFilter}
+            options={[
+              { value: '', label: '全部业务线' },
+              ...bizOptions.map((name) => ({ value: name, label: name })),
+            ]}
+            className="w-36"
+          />
+          <OgSelect
+            size="sm"
+            ariaLabel="按应用类型筛选报表"
             value={appTypeFilter}
-            onChange={(e) => setAppTypeFilter(e.target.value as '' | AppType)}
-            className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-blue-600"
-          >
-            <option value="">全部应用类型</option>
-            <option value="simple">简单应用</option>
-            <option value="workflow">工作流</option>
-            <option value="pipeline">管道流</option>
-            <option value="chat">对话型</option>
-          </select>
+            onChange={(val) => setAppTypeFilter(val as '' | AppType)}
+            options={[
+              { value: '', label: '全部应用类型' },
+              { value: 'simple', label: '简单应用' },
+              { value: 'workflow', label: '工作流' },
+              { value: 'pipeline', label: '管道流' },
+              { value: 'chat', label: '对话型' },
+            ]}
+            className="w-36"
+          />
           <button
             type="button"
             onClick={handleExportCsv}
-            className="h-8 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-md inline-flex items-center gap-1.5 cursor-pointer"
+            className="og-btn-primary h-8 px-3.5 text-xs"
           >
             <Download size={13} /> 导出 CSV
           </button>
