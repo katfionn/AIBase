@@ -31,6 +31,7 @@ import { inferModalityFromModel } from '../../utils/multimodalEvaluation';
 import { GroupedModelSelect } from './GroupedModelSelect';
 import { ProviderIcon } from './ProviderIcon';
 import { normalizeModelConfig } from '../../utils/modelConfigRegistry';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 const METHOD_LABEL: Record<ModelTrainingJob['method'], string> = {
   sft_full: '全量微调 SFT',
@@ -663,7 +664,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">微调方法</label>
-                  <select
+                  <GlassSelect
                     value={form.method}
                     onChange={(e) => setForm({ ...form, method: e.target.value as ModelTrainingJob['method'] })}
                     className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg"
@@ -672,7 +673,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                     <option value="qlora">QLoRA 量化微调</option>
                     <option value="sft_full">全量微调 SFT</option>
                     <option value="dpo">DPO 偏好对齐</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
@@ -700,7 +701,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
                   <label className="block font-medium text-slate-700 mb-1">训练数据集</label>
-                  <select
+                  <GlassSelect
                     value={form.datasetId}
                     onChange={(e) => handleDatasetChange(e.target.value)}
                     className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg"
@@ -710,7 +711,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                         {d.name}
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">数据版本快照</label>
@@ -726,7 +727,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">调度拓扑</label>
-                    <select
+                    <GlassSelect
                       value={form.distributionMode}
                       onChange={(e) => {
                         const mode = e.target.value as 'single_node' | 'multi_node';
@@ -740,11 +741,11 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                     >
                       <option value="multi_node">多机分布式</option>
                       <option value="single_node">单机多卡</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">并行框架</label>
-                    <select
+                    <GlassSelect
                       value={form.distributedFramework}
                       onChange={(e) =>
                         setForm({ ...form, distributedFramework: e.target.value as ModelTrainingJob['distributedFramework'] })
@@ -755,7 +756,7 @@ export function ModelTrainingPanel({ onJumpToDeploy }: Props) {
                       <option value="Megatron-LM">Megatron-LM</option>
                       <option value="FSDP">FSDP</option>
                       <option value="DDP">DDP</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">每节点卡数</label>

@@ -2,6 +2,7 @@ import { Settings, Trash2, Copy } from 'lucide-react';
 import { Node } from '@xyflow/react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface NodeConfigPanelProps {
   selectedNode: Node | null;
@@ -95,12 +96,12 @@ export function NodeConfigPanel({
               <label className="block text-xs text-white/60 mb-2">
                 模型层级
               </label>
-              <select className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <GlassSelect className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="auto">自动选择</option>
                 <option value="high">高性能</option>
                 <option value="medium">中等</option>
                 <option value="low">低成本</option>
-              </select>
+              </GlassSelect>
             </div>
           </div>
         )}

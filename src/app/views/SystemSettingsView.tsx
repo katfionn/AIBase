@@ -44,6 +44,7 @@ import { StorageArchitecturePanel } from '../components/platform/StorageArchitec
 import { OgSettingsHubCard } from '../components/obsidian/OgSettingsHubCard';
 import { OgCloseButton } from '../components/obsidian/OgCloseButton';
 import { OgSelect } from '../components/obsidian/OgSelect';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 type SettingsSection = 'hub' | 'notifications' | 'members' | 'storage';
 
@@ -860,7 +861,7 @@ export function SystemSettingsView({
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">绑定通知渠道</label>
-                    <select
+                    <GlassSelect
                       value={alertForm.channelId}
                       onChange={(e) => setAlertForm({ ...alertForm, channelId: Number(e.target.value) })}
                       className="w-full h-9 px-3 border border-slate-200 rounded-lg bg-white"
@@ -870,7 +871,7 @@ export function SystemSettingsView({
                           #{n.id} · {n.name} ({CHANNEL_TYPE_LABEL[n.type]})
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1.5">
@@ -979,7 +980,7 @@ export function SystemSettingsView({
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">通知类型</label>
-                      <select
+                      <GlassSelect
                         disabled={isReadOnly || notifDrawerMode === 'edit'}
                         value={notifForm.type}
                         onChange={(e) =>
@@ -1004,7 +1005,7 @@ export function SystemSettingsView({
                         <option value="dingtalk">钉钉 API</option>
                         <option value="wecom">企微机器人</option>
                         <option value="webhook">Webhook 通知</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">限流阈值 (次/分钟)</label>
@@ -1544,7 +1545,7 @@ export function SystemSettingsView({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">角色权限</label>
-                  <select
+                  <GlassSelect
                     value={inviteForm.role}
                     onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as UserAccount['role'] })}
                     className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-600"
@@ -1552,7 +1553,7 @@ export function SystemSettingsView({
                     <option value="operator">平台运维</option>
                     <option value="viewer">只读成员</option>
                     <option value="admin">超级管理员</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 {inviteError && (
                   <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">

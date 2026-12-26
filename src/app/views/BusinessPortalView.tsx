@@ -17,6 +17,7 @@ import {
   ModelInvokeErrorCard,
   type InvokeErrorState,
 } from '../components/platform/ModelInvokeErrorCard';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 interface PortalAppItem {
   id: string;
@@ -470,7 +471,7 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
                           {f.label} {f.required && <span className="text-[#DC2626]">*</span>}
                         </label>
                         {f.type === 'select' ? (
-                          <select
+                          <GlassSelect
                             value={customFields[f.key] ?? f.defaultValue ?? ''}
                             onChange={(e) => setCustomFields((p) => ({ ...p, [f.key]: e.target.value }))}
                             className="w-full px-3 py-2 border border-[#D1D5DB] rounded-lg bg-white"
@@ -480,7 +481,7 @@ export function BusinessPortalView({ biz, onClose }: { biz: BusinessLine; onClos
                                 {opt}
                               </option>
                             ))}
-                          </select>
+                          </GlassSelect>
                         ) : (
                           <input
                             type={f.type === 'number' ? 'number' : 'text'}

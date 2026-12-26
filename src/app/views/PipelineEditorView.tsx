@@ -18,6 +18,7 @@ import { usePlatform } from '../store/platformStore';
 import type { PipelineApp, PipelineStage, CapabilityCategory } from '../types/platform';
 import { formatDateTime } from '../utils/formatDate';
 import { getCapabilityParamGovernanceState } from '../utils/modelGovernance';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 interface PipelineEditorViewProps {
   pipeline: PipelineApp;
@@ -408,7 +409,7 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-[#4B5563] mb-1">复用简单应用（可选）</label>
-                      <select
+                      <GlassSelect
                         value={stage.sourceSimpleAppId || ''}
                         onChange={(e) => {
                           const appId = e.target.value;
@@ -445,11 +446,11 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                               {a.name}
                             </option>
                           ))}
-                      </select>
+                      </GlassSelect>
                     </div>
                     <div>
                       <label className="block text-[#4B5563] mb-1">绑定 AI 能力</label>
-                      <select
+                      <GlassSelect
                         value={stage.capabilityId}
                         onChange={(e) =>
                           updateStage(stage.id, { capabilityId: e.target.value, sourceSimpleAppId: undefined })
@@ -462,11 +463,11 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                             {c.id} · {c.name}
                           </option>
                         ))}
-                      </select>
+                      </GlassSelect>
                     </div>
                     <div>
                       <label className="block text-[#4B5563] mb-1">提示词预设</label>
-                      <select
+                      <GlassSelect
                         value={stage.presetId}
                         onChange={(e) => updateStage(stage.id, { presetId: e.target.value })}
                         className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -479,7 +480,7 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                               {p.name}
                             </option>
                           ))}
-                      </select>
+                      </GlassSelect>
                     </div>
                     <div>
                       <label className="block text-[#4B5563] mb-1">输出变量名 (outputKey)</label>
@@ -592,7 +593,7 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                     {cat === 'img' && enabledSet.has('size') && (
                       <label className="flex items-center gap-1.5">
                         尺寸
-                        <select
+                        <GlassSelect
                           value={stage.params?.size || '1024x1024'}
                           onChange={(e) =>
                             updateStage(stage.id, { params: { ...stage.params, size: e.target.value } })
@@ -602,13 +603,13 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                           <option value="1024x1024">1024×1024</option>
                           <option value="1024x1792">1024×1792</option>
                           <option value="1792x1024">1792×1024</option>
-                        </select>
+                        </GlassSelect>
                       </label>
                     )}
                     {cat === 'audio' && enabledSet.has('voice') && (
                       <label className="flex items-center gap-1.5">
                         音色
-                        <select
+                        <GlassSelect
                           value={stage.params?.voice || 'nova'}
                           onChange={(e) =>
                             updateStage(stage.id, { params: { ...stage.params, voice: e.target.value } })
@@ -620,13 +621,13 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                               {v}
                             </option>
                           ))}
-                        </select>
+                        </GlassSelect>
                       </label>
                     )}
                     {cat === 'video' && enabledSet.has('duration') && (
                       <label className="flex items-center gap-1.5">
                         时长
-                        <select
+                        <GlassSelect
                           value={String(stage.params?.duration ?? 5)}
                           onChange={(e) =>
                             updateStage(stage.id, {
@@ -637,7 +638,7 @@ export function PipelineEditorView({ pipeline, onClose }: PipelineEditorViewProp
                         >
                           <option value="5">5 秒</option>
                           <option value="10">10 秒</option>
-                        </select>
+                        </GlassSelect>
                       </label>
                     )}
                     {cap && (

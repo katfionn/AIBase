@@ -53,6 +53,7 @@ import { ProviderIcon } from '../components/models/ProviderIcon';
 import { ModelHyperparamEditor } from '../components/models/ModelHyperparamEditor';
 import { ModelMetadataSyncModal } from '../components/models/ModelMetadataSyncModal';
 import { OgSelect } from '../components/obsidian/OgSelect';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 const MODEL_TYPES: ModelType[] = ['语言模型', '生图模型', '语音模型', '视频模型', '向量模型'];
 const PROVIDERS = [
@@ -1385,7 +1386,7 @@ export function ModelManagementView() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <select
+                    <GlassSelect
                       value={singleSyncChannelId}
                       onChange={(e) => setSingleSyncChannelId(Number(e.target.value))}
                       className="flex-1 h-8 px-2.5 text-xs bg-white border border-blue-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
@@ -1395,7 +1396,7 @@ export function ModelManagementView() {
                           #{c.id} {c.name}（{c.provider}）
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                     <button
                       type="button"
                       disabled={singleSyncing}
@@ -1434,7 +1435,7 @@ export function ModelManagementView() {
                   <label className="block text-xs font-medium text-slate-700 mb-1">模型提供商</label>
                   <div className="flex items-center gap-2">
                     <ProviderIcon provider={modelForm.provider} size={20} />
-                    <select
+                    <GlassSelect
                       value={modelForm.provider}
                       onChange={(e) => setModelForm({ ...modelForm, provider: e.target.value })}
                       className="flex-1 h-9 px-2.5 text-sm bg-white border border-slate-200 rounded-lg"
@@ -1444,12 +1445,12 @@ export function ModelManagementView() {
                           {p}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">模型类型</label>
-                  <select
+                  <GlassSelect
                     value={modelForm.type}
                     onChange={(e) => handleModelTypeChange(e.target.value as ModelType)}
                     className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg"
@@ -1459,7 +1460,7 @@ export function ModelManagementView() {
                         {t}
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 
@@ -1731,7 +1732,7 @@ export function ModelManagementView() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">厂商</label>
-                  <select
+                  <GlassSelect
                     value={channelForm.provider}
                     onChange={(e) => setChannelForm({ ...channelForm, provider: e.target.value })}
                     className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg"
@@ -1741,21 +1742,21 @@ export function ModelManagementView() {
                         {p}
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">渠道状态</label>
-                  <select
+                  <GlassSelect
                     value={channelForm.status}
                     onChange={(e) => setChannelForm({ ...channelForm, status: e.target.value as any })}
                     className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg"
                   >
                     <option value="enabled">启用</option>
                     <option value="disabled">停用</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">调度优先级 (1~99)</label>

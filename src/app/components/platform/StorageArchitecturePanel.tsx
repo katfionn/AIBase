@@ -18,6 +18,7 @@ import {
   type RuntimeMode,
   type StorageTopologyReportClient,
 } from '../../services/dataAdapter';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 type BizEngine = 'sqlite' | 'postgres' | 'mysql' | 'mongodb';
 type LogEngine = 'follow_biz' | BizEngine;
@@ -333,7 +334,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
           <div className="rounded-lg border border-slate-200 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-900">1. 主业务与配置库（19 张实体表）</div>
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <GlassSelect
                 aria-label="主业务数据库引擎"
                 value={bizEngine}
                 onChange={(e) => setBizEngine(e.target.value as BizEngine)}
@@ -344,8 +345,8 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
                     {BIZ_ENGINE_LABELS[k]}
                   </option>
                 ))}
-              </select>
-              <select
+              </GlassSelect>
+              <GlassSelect
                 aria-label="主业务数据库部署方式"
                 disabled={bizEngine === 'sqlite'}
                 value={bizEngine === 'sqlite' ? 'local' : bizMode}
@@ -354,7 +355,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
               >
                 <option value="local">跟随本地 Compose 部署</option>
                 <option value="external">连接外部已有数据库</option>
-              </select>
+              </GlassSelect>
             </div>
             {bizEngine !== 'sqlite' && bizMode === 'external' && (
               <div className="flex gap-2">
@@ -382,7 +383,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
           {/* 2. 审计与任务日志库 */}
           <div className="rounded-lg border border-slate-200 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-900">2. 审计与任务日志库（4 张高频表）</div>
-            <select
+            <GlassSelect
               aria-label="日志库引擎"
               value={logEngine}
               onChange={(e) => setLogEngine(e.target.value as LogEngine)}
@@ -393,7 +394,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
               <option value="mysql">独立拆库：MySQL 8</option>
               <option value="mongodb">独立拆库：MongoDB 7</option>
               <option value="sqlite">独立拆库：本地 SQLite 文件</option>
-            </select>
+            </GlassSelect>
             {logEngine !== 'follow_biz' && logEngine !== 'sqlite' && (
               <input
                 type="text"
@@ -409,7 +410,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
           <div className="rounded-lg border border-slate-200 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-900">3. 知识库向量检索库（RAG Embedding）</div>
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <GlassSelect
                 aria-label="向量数据库引擎"
                 value={vectorEngine}
                 onChange={(e) => setVectorEngine(e.target.value as VectorEngine)}
@@ -420,8 +421,8 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
                     {VECTOR_ENGINE_LABELS[k]}
                   </option>
                 ))}
-              </select>
-              <select
+              </GlassSelect>
+              <GlassSelect
                 aria-label="向量数据库部署方式"
                 disabled={vectorEngine === 'local'}
                 value={vectorEngine === 'local' ? 'local' : vectorMode}
@@ -430,7 +431,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
               >
                 <option value="local">跟随本地 Compose 部署</option>
                 <option value="external">连接外部云/独立集群</option>
-              </select>
+              </GlassSelect>
             </div>
             {vectorEngine !== 'local' && vectorMode === 'external' && (
               <div className="flex gap-2">
@@ -459,7 +460,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
           <div className="rounded-lg border border-slate-200 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-900">4. 会话缓存与自动建表策略</div>
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <GlassSelect
                 aria-label="缓存引擎"
                 value={cacheEngine}
                 onChange={(e) => setCacheEngine(e.target.value as CacheEngine)}
@@ -467,8 +468,8 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
               >
                 <option value="local">本地加密会话（单机）</option>
                 <option value="redis">Redis 7（多副本集群）</option>
-              </select>
-              <select
+              </GlassSelect>
+              <GlassSelect
                 aria-label="Redis部署方式"
                 disabled={cacheEngine === 'local'}
                 value={cacheEngine === 'local' ? 'local' : cacheMode}
@@ -477,7 +478,7 @@ export function StorageArchitecturePanel({ runtimeMode }: { runtimeMode: Runtime
               >
                 <option value="local">跟随本地 Compose 部署</option>
                 <option value="external">连接外部云 Redis</option>
-              </select>
+              </GlassSelect>
             </div>
             {cacheEngine === 'redis' && cacheMode === 'external' && (
               <div className="flex gap-2">

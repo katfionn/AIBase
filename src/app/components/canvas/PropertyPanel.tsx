@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Settings2, X, AlertCircle } from 'lucide-react';
 import { Node } from '@xyflow/react';
 import { useForm, Controller } from 'react-hook-form';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface PropertyPanelProps {
   selectedNode: Node | null;
@@ -138,7 +139,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                   control={control}
                   rules={{ required: 'Please select a model' }}
                   render={({ field }) => (
-                    <select 
+                    <GlassSelect 
                       {...field}
                       value={field.value || ''}
                       className={`w-full bg-black/50 border ${errors.model ? 'border-red-500/50' : 'border-white/10'} rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 appearance-none`}
@@ -147,7 +148,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                       <option value="gpt-4">GPT-4o</option>
                       <option value="claude-3">Claude 3.5 Sonnet</option>
                       <option value="llama-3">Llama 3 70B</option>
-                    </select>
+                    </GlassSelect>
                   )}
                 />
                 {errors.model && (
@@ -222,7 +223,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                   control={control}
                   rules={{ required: 'Please select a database' }}
                   render={({ field }) => (
-                    <select 
+                    <GlassSelect 
                       {...field}
                       value={field.value || ''}
                       className={`w-full bg-black/50 border ${errors.databaseType ? 'border-red-500/50' : 'border-white/10'} rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 appearance-none`}
@@ -231,7 +232,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                       <option value="postgres">PostgreSQL</option>
                       <option value="mongodb">MongoDB</option>
                       <option value="redis">Redis</option>
-                    </select>
+                    </GlassSelect>
                   )}
                 />
                 {errors.databaseType && (
@@ -281,7 +282,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                 control={control}
                 rules={{ required: 'Language is required' }}
                 render={({ field }) => (
-                  <select 
+                  <GlassSelect 
                     {...field}
                     value={field.value || ''}
                     className={`w-full bg-black/50 border ${errors.language ? 'border-red-500/50' : 'border-white/10'} rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 appearance-none`}
@@ -289,7 +290,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                     <option value="">Select language...</option>
                     <option value="python">Python</option>
                     <option value="javascript">JavaScript</option>
-                  </select>
+                  </GlassSelect>
                 )}
               />
               {errors.language && (
@@ -310,7 +311,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                   control={control}
                   rules={{ required: 'Please select an operation' }}
                   render={({ field }) => (
-                    <select 
+                    <GlassSelect 
                       {...field}
                       value={field.value || ''}
                       className={`w-full bg-black/50 border ${errors.operation ? 'border-red-500/50' : 'border-white/10'} rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 appearance-none`}
@@ -320,7 +321,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                       <option value="split">Split by Separator</option>
                       <option value="uppercase">To Uppercase</option>
                       <option value="lowercase">To Lowercase</option>
-                    </select>
+                    </GlassSelect>
                   )}
                 />
               </div>
@@ -351,7 +352,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                   name="operator"
                   control={control}
                   render={({ field }) => (
-                    <select 
+                    <GlassSelect 
                       {...field}
                       value={field.value || ''}
                       className="w-full bg-black/50 border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500/50 appearance-none"
@@ -361,7 +362,7 @@ export function PropertyPanel({ selectedNode, onClose, onNodeUpdate }: PropertyP
                       <option value=">">Greater Than (&gt;)</option>
                       <option value="<">Less Than (&lt;)</option>
                       <option value="contains">Contains</option>
-                    </select>
+                    </GlassSelect>
                   )}
                 />
               </div>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface WorkflowSettings {
   name: string;
@@ -81,7 +82,7 @@ export function WorkflowSettingsDialog({
               <label className="block text-xs text-white/60 mb-2">
                 错误处理策略
               </label>
-              <select
+              <GlassSelect
                 value={localSettings.errorHandling}
                 onChange={(e) =>
                   setLocalSettings({
@@ -94,7 +95,7 @@ export function WorkflowSettingsDialog({
                 <option value="stop">遇到错误停止</option>
                 <option value="continue">继续执行后续节点</option>
                 <option value="retry">自动重试</option>
-              </select>
+              </GlassSelect>
             </div>
 
             {localSettings.errorHandling === 'retry' && (

@@ -27,6 +27,7 @@ import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { ApiPlaygroundModal } from '../components/platform/ApiPlaygroundModal';
 import { formatDateTime } from '../utils/formatDate';
 import { BusinessPortalView } from './BusinessPortalView';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^[0-9]{6,15}$/;
@@ -902,7 +903,7 @@ export function BusinessManagementView() {
                     <span className="text-red-500 mr-1">*</span>联系方式
                   </label>
                   <div className="flex">
-                    <select
+                    <GlassSelect
                       value={formData.contactType}
                       onChange={(e) =>
                         setFormData({
@@ -915,9 +916,9 @@ export function BusinessManagementView() {
                     >
                       <option value="email">企业邮箱</option>
                       <option value="phone">手机号</option>
-                    </select>
+                    </GlassSelect>
                     {formData.contactType === 'phone' && (
-                      <select
+                      <GlassSelect
                         value={formData.contactArea}
                         onChange={(e) => setFormData({ ...formData, contactArea: e.target.value })}
                         className="h-9 px-2 text-xs font-mono border border-r-0 border-slate-200 bg-white text-slate-700 focus:outline-none"
@@ -927,7 +928,7 @@ export function BusinessManagementView() {
                             {code}
                           </option>
                         ))}
-                      </select>
+                      </GlassSelect>
                     )}
                     <input
                       type="text"

@@ -15,6 +15,7 @@ import { SystemPromptEditor } from './SystemPromptEditor';
 import { ToolAuthorizationList } from './ToolAuthorizationList';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface AgentConfigPanelProps {
   agentName: string;
@@ -157,7 +158,7 @@ export function AgentConfigPanel({
           </button>
           {showModelTier && (
             <div className="border-t border-white/[0.08] p-3 space-y-2">
-              <select
+              <GlassSelect
                 value={modelTier}
                 onChange={(e) => onChangeModelTier(e.target.value)}
                 className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -167,7 +168,7 @@ export function AgentConfigPanel({
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </GlassSelect>
               <p className="text-xs text-white/40">
                 {modelTierOptions.find((o) => o.value === modelTier)?.description}
               </p>

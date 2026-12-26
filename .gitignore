@@ -29,3 +29,9 @@ Thumbs.db
 
 # Local bug adn feature logged ONLY
 /bugs.md
+
+# Extracted UI library delta export (pushed separately to katfionn/obsidian-glass-ui, never to AIbase)
+/obsidian-glass-ui/
+/obsidian-glass-ui.zip
+/public/obsidian-glass-ui.zip
+/obsidian-glass-ui-contrib/

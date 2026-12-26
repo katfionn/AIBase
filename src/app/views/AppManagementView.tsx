@@ -62,6 +62,7 @@ import {
 import { getModelReadiness, normalizeModelConfig } from '../utils/modelConfigRegistry';
 import { getCapabilityParamGovernanceState, getParamDisplayLabel } from '../utils/modelGovernance';
 import { ProviderIcon } from '../components/models/ProviderIcon';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 type AppSubTab = 'simple' | 'workflow' | 'pipeline' | 'chat';
 
@@ -1594,7 +1595,7 @@ function SimpleAppStudio({
 
             <div>
               <label className="block text-xs font-medium text-[#374151] mb-1.5">绑定能力</label>
-              <select
+              <GlassSelect
                 disabled={readOnly}
                 value={cfg.capabilityId}
                 onChange={(e) => setCfg((prev) => ({ ...prev, capabilityId: e.target.value }))}
@@ -1606,7 +1607,7 @@ function SimpleAppStudio({
                     {cap.name}（{cap.id}）
                   </option>
                 ))}
-              </select>
+              </GlassSelect>
             </div>
 
             {supportsTranslation && (
@@ -1617,7 +1618,7 @@ function SimpleAppStudio({
                 </div>
                 <div className="flex items-center gap-3">
                   {cfg.enableTranslation && (
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.targetLanguage || 'en'}
                       onChange={(e) => setCfg((prev) => ({ ...prev, targetLanguage: e.target.value }))}
@@ -1625,7 +1626,7 @@ function SimpleAppStudio({
                     >
                       <option value="en">英文</option>
                       <option value="ja">日文</option>
-                    </select>
+                    </GlassSelect>
                   )}
                   <SwitchToggle
                     checked={cfg.enableTranslation}
@@ -1735,7 +1736,7 @@ function SimpleAppStudio({
                 {capCat === 'img' && visibleImgParams.size && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">输出尺寸 (size)</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.imageSize || '1024x1024'}
                       onChange={(e) => setCfg((p) => ({ ...p, imageSize: e.target.value }))}
@@ -1745,7 +1746,7 @@ function SimpleAppStudio({
                       <option value="1024x1792">1024 × 1792 (竖版)</option>
                       <option value="1792x1024">1792 × 1024 (横版)</option>
                       <option value="2048x2048">2048 × 2048 (高清)</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
@@ -1782,7 +1783,7 @@ function SimpleAppStudio({
                 {capCat === 'audio' && visibleAudioParams.voice && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">音色 (voice)</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.voice || 'nova'}
                       onChange={(e) => setCfg((p) => ({ ...p, voice: e.target.value }))}
@@ -1793,7 +1794,7 @@ function SimpleAppStudio({
                           {v}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
@@ -1819,7 +1820,7 @@ function SimpleAppStudio({
                 {capCat === 'audio' && visibleAudioParams.response_format && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">音频格式</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.audioFormat || 'mp3'}
                       onChange={(e) => setCfg((p) => ({ ...p, audioFormat: e.target.value }))}
@@ -1830,14 +1831,14 @@ function SimpleAppStudio({
                           {fmt.toUpperCase()}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
                 {capCat === 'video' && visibleVideoParams.duration && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">生成时长</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={String(cfg.videoDuration ?? 5)}
                       onChange={(e) => setCfg((p) => ({ ...p, videoDuration: Number(e.target.value) }))}
@@ -1846,14 +1847,14 @@ function SimpleAppStudio({
                       <option value="5">5 秒</option>
                       <option value="10">10 秒</option>
                       <option value="15">15 秒</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
                 {capCat === 'video' && visibleVideoParams.resolution && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">清晰度</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.videoResolution || '1080p'}
                       onChange={(e) => setCfg((p) => ({ ...p, videoResolution: e.target.value }))}
@@ -1862,14 +1863,14 @@ function SimpleAppStudio({
                       <option value="720p">720p</option>
                       <option value="1080p">1080p</option>
                       <option value="4k">4K</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
                 {capCat === 'video' && visibleVideoParams.aspect_ratio && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">画幅比例</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={cfg.videoAspectRatio || '16:9'}
                       onChange={(e) => setCfg((p) => ({ ...p, videoAspectRatio: e.target.value }))}
@@ -1880,14 +1881,14 @@ function SimpleAppStudio({
                           {r}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
 
                 {capCat === 'video' && visibleVideoParams.fps && (
                   <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 space-y-1.5">
                     <label className="block text-xs font-medium text-[#374151]">输出帧率</label>
-                    <select
+                    <GlassSelect
                       disabled={readOnly}
                       value={String(cfg.videoFps ?? 24)}
                       onChange={(e) => setCfg((p) => ({ ...p, videoFps: Number(e.target.value) }))}
@@ -1895,7 +1896,7 @@ function SimpleAppStudio({
                     >
                       <option value="24">24 FPS</option>
                       <option value="30">30 FPS</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 )}
               </div>
@@ -1982,7 +1983,7 @@ function SimpleAppStudio({
                 <Code2 className="w-4 h-4 text-[#2563EB]" />
                 <h3 className="text-[13px] font-semibold text-[#111827]">提示词编排</h3>
               </div>
-              <select
+              <GlassSelect
                 disabled={readOnly}
                 value={cfg.promptPresetId}
                 onChange={(e) => setCfg((prev) => ({ ...prev, promptPresetId: e.target.value }))}
@@ -1996,7 +1997,7 @@ function SimpleAppStudio({
                       预设：{p.name}
                     </option>
                   ))}
-              </select>
+              </GlassSelect>
             </div>
 
             {selectedPreset && (
@@ -2086,7 +2087,7 @@ function SimpleAppStudio({
                       {f.label} {f.required && <span className="text-[#DC2626]">*</span>}
                     </label>
                     {f.type === 'select' ? (
-                      <select
+                      <GlassSelect
                         value={fieldValues[f.key] ?? f.defaultValue ?? ''}
                         onChange={(e) => setFieldValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
                         className="w-full px-3 py-2 border border-[#D1D5DB] rounded-lg bg-white focus:outline-none focus:border-[#2563EB]"
@@ -2096,7 +2097,7 @@ function SimpleAppStudio({
                             {opt}
                           </option>
                         ))}
-                      </select>
+                      </GlassSelect>
                     ) : f.type === 'textarea' ? (
                       <textarea
                         rows={2}
@@ -2288,7 +2289,7 @@ function SimpleAppStudio({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">字段类型</label>
-                  <select
+                  <GlassSelect
                     value={fieldDraft.type}
                     onChange={(e) => setFieldDraft((d) => ({ ...d, type: e.target.value as AppInputField['type'] }))}
                     className="w-full px-3 py-1.5 border border-[#D1D5DB] rounded-md bg-white"
@@ -2297,7 +2298,7 @@ function SimpleAppStudio({
                     <option value="textarea">多行文本</option>
                     <option value="select">下拉选项</option>
                     <option value="number">数字</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div className="flex items-end pb-1.5">
                   <label className="flex items-center gap-2 cursor-pointer text-[#374151]">
@@ -2666,7 +2667,7 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-1">
                 <label className="block font-medium text-[#374151] mb-1">文本对话能力</label>
-                <select
+                <GlassSelect
                   value={form.capabilityId}
                   onChange={(e) => setForm((f) => ({ ...f, capabilityId: e.target.value }))}
                   className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-lg bg-white"
@@ -2677,7 +2678,7 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </GlassSelect>
               </div>
               {(() => {
                 const tempGov = getCapabilityParamGovernanceState(chatBoundModel, selectedCap, 'temperature');
@@ -2738,7 +2739,7 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="font-medium text-[#374151]">系统提示词</label>
-                <select
+                <GlassSelect
                   value={form.presetId}
                   onChange={(e) => handleApplyPreset(e.target.value)}
                   className="px-2.5 py-1 text-[11px] border border-[#D1D5DB] rounded-md bg-white text-[#374151]"
@@ -2749,7 +2750,7 @@ function ChatAppStudioPanel({ app, onClose }: { app: ChatApp; onClose: () => voi
                       {p.name}
                     </option>
                   ))}
-                </select>
+                </GlassSelect>
               </div>
               <textarea
                 rows={4}

@@ -6,6 +6,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';
 import { AgentType } from './AgentCard';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface CreateAgentDialogProps {
   isOpen: boolean;
@@ -225,7 +226,7 @@ export function CreateAgentDialog({ isOpen, onClose, onSubmit }: CreateAgentDial
             <label className="block text-sm font-medium text-white/80 mb-2">
               模型层级
             </label>
-            <select
+            <GlassSelect
               value={modelTier}
               onChange={(e) => setModelTier(e.target.value)}
               className="w-full px-4 py-3 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -235,7 +236,7 @@ export function CreateAgentDialog({ isOpen, onClose, onSubmit }: CreateAgentDial
               <option value="high">High（高性能）</option>
               <option value="medium">Medium（中等）</option>
               <option value="low">Low（低成本）</option>
-            </select>
+            </GlassSelect>
           </div>
 
           {/* Tools (Chat Agent only) */}
@@ -273,7 +274,7 @@ export function CreateAgentDialog({ isOpen, onClose, onSubmit }: CreateAgentDial
               <label className="block text-sm font-medium text-white/80 mb-2">
                 触发方式
               </label>
-              <select
+              <GlassSelect
                 value={triggerType}
                 onChange={(e) => setTriggerType(e.target.value)}
                 className="w-full px-4 py-3 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -283,7 +284,7 @@ export function CreateAgentDialog({ isOpen, onClose, onSubmit }: CreateAgentDial
                 <option value="cron">定时触发</option>
                 <option value="event">事件触发</option>
                 <option value="webhook">Webhook</option>
-              </select>
+              </GlassSelect>
             </div>
           )}
 

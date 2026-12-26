@@ -27,6 +27,7 @@ import {
   saveComputeNodeCredentials,
 } from '../../services/dataAdapter';
 import { ConfirmModal } from '../platform/ConfirmModal';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 const ROLE_LABEL: Record<ComputeNode['role'], string> = {
   training: '训练专用',
@@ -423,7 +424,7 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
               placeholder="搜索主机名、IP、GPU 型号或机房..."
               className="h-8 w-64 px-3 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
             />
-            <select
+            <GlassSelect
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as '' | ComputeNode['role'])}
               className="h-8 px-2.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
@@ -432,7 +433,7 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
               <option value="hybrid">训推一体</option>
               <option value="inference">推理专用</option>
               <option value="training">训练专用</option>
-            </select>
+            </GlassSelect>
           </div>
         </div>
 
@@ -710,14 +711,14 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
                     </div>
                     <div>
                       <label className="block text-slate-600 mb-1">认证方式</label>
-                      <select
+                      <GlassSelect
                         value={form.sshAuthType}
                         onChange={(e) => setForm({ ...form, sshAuthType: e.target.value as 'private_key' | 'password' })}
                         className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg"
                       >
                         <option value="private_key">SSH 私钥 (推荐)</option>
                         <option value="password">SSH 登录密码</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                   </div>
 
@@ -765,7 +766,7 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">节点业务角色</label>
-                  <select
+                  <GlassSelect
                     value={form.role}
                     onChange={(e) => setForm({ ...form, role: e.target.value as ComputeNode['role'] })}
                     className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg"
@@ -773,11 +774,11 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
                     <option value="inference">推理专用</option>
                     <option value="hybrid">训推一体</option>
                     <option value="training">训练专用</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">推荐运行环境</label>
-                  <select
+                  <GlassSelect
                     value={form.runtime}
                     onChange={(e) => setForm({ ...form, runtime: e.target.value as ComputeNode['runtime'] })}
                     className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg"
@@ -786,7 +787,7 @@ export function ComputeNodesPanel({ onQuickDeployFromNode }: ComputeNodesPanelPr
                     <option value="Linux Bare-Metal (Conda/Systemd)">裸机 Conda / Systemd</option>
                     <option value="Kubernetes + GPU Operator">Kubernetes + GPU Operator</option>
                     <option value="Slurm">Slurm 集群</option>
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 

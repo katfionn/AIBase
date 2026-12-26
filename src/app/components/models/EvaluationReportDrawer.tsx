@@ -48,6 +48,7 @@ import {
   resolveEvalAssetUrl,
   sanitizeMediaUrl,
 } from '../../utils/evaluationEngine';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface EvaluationReportDrawerProps {
   job: ModelEvaluationJob;
@@ -941,7 +942,7 @@ export function EvaluationReportDrawer({
                     />
                   </div>
                   {datasets.length > 0 && (
-                    <select
+                    <GlassSelect
                       value={reflowDatasetId}
                       onChange={(e) => setReflowDatasetId(e.target.value)}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
@@ -952,7 +953,7 @@ export function EvaluationReportDrawer({
                           回流至：{d.name}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   )}
                 </div>
               </div>
@@ -1297,7 +1298,7 @@ export function EvaluationReportDrawer({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-[11px] font-medium text-slate-700 mb-1">人工裁决结论</label>
-                        <select
+                        <GlassSelect
                           value={verdict}
                           onChange={(e) => setVerdict(e.target.value as 'pass' | 'fail' | 'needs_fix')}
                           className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
@@ -1305,7 +1306,7 @@ export function EvaluationReportDrawer({
                           <option value="pass">通过（Pass）</option>
                           <option value="fail">不通过（Bad Case）</option>
                           <option value="needs_fix">需修正 Prompt / 语料</option>
-                        </select>
+                        </GlassSelect>
                       </div>
 
                       <div>
@@ -1322,7 +1323,7 @@ export function EvaluationReportDrawer({
 
                       <div>
                         <label className="block text-[11px] font-medium text-slate-700 mb-1">A/B 偏好胜出模型</label>
-                        <select
+                        <GlassSelect
                           value={preferredModelId}
                           onChange={(e) => setPreferredModelId(e.target.value)}
                           className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
@@ -1333,7 +1334,7 @@ export function EvaluationReportDrawer({
                             </option>
                           ))}
                           {targetModels.length >= 2 && <option value="tie">平局（Tie）</option>}
-                        </select>
+                        </GlassSelect>
                       </div>
                     </div>
 
@@ -1389,7 +1390,7 @@ export function EvaluationReportDrawer({
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         {datasets.length > 0 && (
-                          <select
+                          <GlassSelect
                             value={reflowDatasetId}
                             onChange={(e) => setReflowDatasetId(e.target.value)}
                             className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
@@ -1399,7 +1400,7 @@ export function EvaluationReportDrawer({
                                 目标集：{d.name}
                               </option>
                             ))}
-                          </select>
+                          </GlassSelect>
                         )}
                         <button
                           type="button"

@@ -58,6 +58,7 @@ import {
   getUpstreamVariableGroups,
 } from '../utils/dagValidator';
 import { formatDateTime } from '../utils/formatDate';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 /** 安全模板变量渲染：替换 {{user_input}} 及 {{nodeId.field}} */
 function renderWorkflowTemplate(
@@ -826,7 +827,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
             <div className="space-y-3">
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">触发类型</label>
-                <select
+                <GlassSelect
                   value={d.nodeType || '手动触发'}
                   onChange={(e) => updateSelectedNodeData({ nodeType: e.target.value })}
                   className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white focus:outline-none focus:border-[#2563EB]"
@@ -834,7 +835,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                   <option value="手动触发">手动 / API 触发</option>
                   <option value="Webhook 触发">Webhook 触发</option>
                   <option value="定时触发">定时 Cron 触发</option>
-                </select>
+                </GlassSelect>
               </div>
               {d.nodeType === '定时触发' ? (
                 <div>
@@ -864,7 +865,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
             <div className="space-y-3">
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">复用简单应用（可选）</label>
-                <select
+                <GlassSelect
                   value={d.sourceSimpleAppId || ''}
                   onChange={(e) => {
                     const appId = e.target.value;
@@ -898,12 +899,12 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                         {a.name}
                       </option>
                     ))}
-                </select>
+                </GlassSelect>
               </div>
 
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">AI 能力</label>
-                <select
+                <GlassSelect
                   value={d.capabilityId || ''}
                   onChange={(e) => {
                     const nextCap = db.capabilities.find((c) => c.id === e.target.value);
@@ -921,13 +922,13 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                       {cap.id} · {cap.name}
                     </option>
                   ))}
-                </select>
+                </GlassSelect>
               </div>
 
               {capCategory !== 'audio' && (
                 <div>
                   <label className="block text-[#4B5563] font-medium mb-1">绑定预设提示词（可选）</label>
-                  <select
+                  <GlassSelect
                     value={d.presetId || ''}
                     onChange={(e) => updateSelectedNodeData({ presetId: e.target.value })}
                     className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white focus:outline-none focus:border-[#2563EB]"
@@ -940,7 +941,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                           {p.name}
                         </option>
                       ))}
-                  </select>
+                  </GlassSelect>
                 </div>
               )}
 
@@ -1003,7 +1004,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                       {capEnabledParams.has('size') && (
                         <div>
                           <label className="block text-[#4B5563] mb-1">输出分辨率</label>
-                          <select
+                          <GlassSelect
                             value={d.imageSize || '1024x1024'}
                             onChange={(e) => updateSelectedNodeData({ imageSize: e.target.value })}
                             className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1012,7 +1013,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                             <option value="1024x1792">1024×1792</option>
                             <option value="1792x1024">1792×1024</option>
                             <option value="2048x2048">2048×2048</option>
-                          </select>
+                          </GlassSelect>
                         </div>
                       )}
                       {(capEnabledParams.has('sequential_image_generation_options.max_images') ||
@@ -1049,7 +1050,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                     {capEnabledParams.has('voice') && (
                       <div>
                         <label className="block text-[#4B5563] mb-1">发音人音色</label>
-                        <select
+                        <GlassSelect
                           value={d.voice || 'nova'}
                           onChange={(e) => updateSelectedNodeData({ voice: e.target.value })}
                           className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1059,7 +1060,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                               {v}
                             </option>
                           ))}
-                        </select>
+                        </GlassSelect>
                       </div>
                     )}
                     {capEnabledParams.has('speed') && (
@@ -1079,7 +1080,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                     {capEnabledParams.has('response_format') && (
                       <div className="col-span-2">
                         <label className="block text-[#4B5563] mb-1">编码格式</label>
-                        <select
+                        <GlassSelect
                           value={d.responseFormat || 'mp3'}
                           onChange={(e) => updateSelectedNodeData({ responseFormat: e.target.value })}
                           className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1088,7 +1089,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                           <option value="wav">wav</option>
                           <option value="opus">opus</option>
                           <option value="flac">flac</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     )}
                   </div>
@@ -1099,7 +1100,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                     {capEnabledParams.has('resolution') && (
                       <div>
                         <label className="block text-[#4B5563] mb-1">清晰度</label>
-                        <select
+                        <GlassSelect
                           value={d.resolution || '1080p'}
                           onChange={(e) => updateSelectedNodeData({ resolution: e.target.value })}
                           className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1107,13 +1108,13 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                           <option value="720p">720p</option>
                           <option value="1080p">1080p</option>
                           <option value="4k">4k</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     )}
                     {capEnabledParams.has('duration') && (
                       <div>
                         <label className="block text-[#4B5563] mb-1">时长 (秒)</label>
-                        <select
+                        <GlassSelect
                           value={String(d.duration ?? 5)}
                           onChange={(e) => updateSelectedNodeData({ duration: Number(e.target.value) })}
                           className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1121,13 +1122,13 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                           <option value="5">5 秒</option>
                           <option value="10">10 秒</option>
                           <option value="15">15 秒</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     )}
                     {capEnabledParams.has('aspect_ratio') && (
                       <div className="col-span-2">
                         <label className="block text-[#4B5563] mb-1">画幅比例</label>
-                        <select
+                        <GlassSelect
                           value={d.aspectRatio || '16:9'}
                           onChange={(e) => updateSelectedNodeData({ aspectRatio: e.target.value })}
                           className="w-full px-2 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1136,7 +1137,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                           <option value="9:16">9:16 竖屏</option>
                           <option value="1:1">1:1 方形</option>
                           <option value="21:9">21:9 电影宽银幕</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     )}
                   </div>
@@ -1150,7 +1151,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
             <div className="space-y-3">
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">关联简单应用</label>
-                <select
+                <GlassSelect
                   value={d.appId || ''}
                   onChange={(e) => updateSelectedNodeData({ appId: e.target.value })}
                   className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -1161,7 +1162,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                       {a.name} ({a.capability})
                     </option>
                   ))}
-                </select>
+                </GlassSelect>
               </div>
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">输入参数映射</label>
@@ -1646,7 +1647,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">节点异常策略</label>
-                <select
+                <GlassSelect
                   value={meta.errorHandling}
                   onChange={(e) => setMeta((m) => ({ ...m, errorHandling: e.target.value as any }))}
                   className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded bg-white"
@@ -1654,7 +1655,7 @@ function WorkflowStudioInner({ workflow, onClose }: WorkflowStudioViewProps) {
                   <option value="stop">立即终止并告警</option>
                   <option value="retry">自动退避重试</option>
                   <option value="continue">跳过失败节点继续</option>
-                </select>
+                </GlassSelect>
               </div>
               <div>
                 <label className="block text-[#4B5563] font-medium mb-1">最大重试次数</label>

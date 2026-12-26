@@ -42,6 +42,7 @@ import {
 import { ConfirmModal } from '../platform/ConfirmModal';
 import { GroupedModelSelect } from './GroupedModelSelect';
 import { normalizeModelConfig } from '../../utils/modelConfigRegistry';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 const STATUS_META: Record<ModelDeployment['status'], { label: string; cls: string }> = {
   running: { label: '服务运行中', cls: 'bg-[#ECFDF5] text-[#059669]' },
@@ -976,7 +977,7 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                 <div className="grid grid-cols-3 gap-3">
                   <div className="col-span-2">
                     <label className="block font-medium text-slate-700 mb-1">Head 主算力服务器</label>
-                    <select
+                    <GlassSelect
                       value={form.headNodeId}
                       onChange={(e) => handleHeadNodeChange(e.target.value)}
                       className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg font-mono text-xs"
@@ -987,11 +988,11 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                           {n.name} · {n.host} · {n.gpuCount}×{n.gpuModel}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">部署拓扑</label>
-                    <select
+                    <GlassSelect
                       value={form.topology}
                       onChange={(e) => {
                         const nextTopo = e.target.value as 'single_node' | 'multi_node';
@@ -1005,7 +1006,7 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                     >
                       <option value="single_node">单机部署</option>
                       <option value="multi_node">多机 Ray 分布式</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
 
@@ -1350,7 +1351,7 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">推理引擎</label>
-                    <select
+                    <GlassSelect
                       value={form.engine}
                       onChange={(e) => setForm({ ...form, engine: e.target.value as ModelDeployment['engine'] })}
                       className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg"
@@ -1360,22 +1361,22 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                       <option value="Ollama">Ollama</option>
                       <option value="TensorRT-LLM">TensorRT-LLM</option>
                       <option value="TGI">TGI</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">宿主机运行模式</label>
-                    <select
+                    <GlassSelect
                       value={form.deployMode}
                       onChange={(e) => setForm({ ...form, deployMode: e.target.value as DeployRuntimeMode })}
                       className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-lg"
                     >
                       <option value="docker_gpu">Docker GPU 容器</option>
                       <option value="baremetal_systemd">裸机 Conda/Systemd</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">量化精度</label>
-                    <select
+                    <GlassSelect
                       value={form.quantization}
                       onChange={(e) =>
                         setForm({ ...form, quantization: e.target.value as ModelDeployment['quantization'] })
@@ -1386,7 +1387,7 @@ export function ModelDeploymentsPanel({ prefill, onConsumePrefill, onGoToNodes }
                       <option value="AWQ-INT4">AWQ-INT4</option>
                       <option value="BF16">BF16</option>
                       <option value="FP16">FP16</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
 

@@ -630,40 +630,44 @@ function WorkspaceShell() {
               </a>
             )}
 
-            {/* 组织架构按钮 */}
-            <button
-              type="button"
-              onClick={() => setGlobalOverlay((prev) => (prev === 'organization' ? null : 'organization'))}
-              title="组织架构"
-              data-testid="header-org-btn"
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-xs font-medium border transition-all duration-150 cursor-pointer ${
-                globalOverlay === 'organization'
-                  ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
-                  : 'og-btn-ghost'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">组织架构</span>
-            </button>
+            {/* 组织架构按钮（仅图标 + 悬浮玻璃提示） */}
+            <div className="og-tooltip-wrap">
+              <button
+                type="button"
+                onClick={() => setGlobalOverlay((prev) => (prev === 'organization' ? null : 'organization'))}
+                aria-label="组织架构"
+                data-testid="header-org-btn"
+                className={`inline-flex items-center justify-center w-8 h-8 p-0 rounded-[10px] border transition-all duration-150 cursor-pointer ${
+                  globalOverlay === 'organization'
+                    ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
+                    : 'og-btn-ghost text-[#a6abba] hover:text-[#e6e9f2]'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+              </button>
+              <span className="og-tooltip-bubble" role="tooltip">组织架构</span>
+            </div>
 
-            {/* 设置按钮 */}
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsInitialSection('hub');
-                setGlobalOverlay((prev) => (prev === 'settings' ? null : 'settings'));
-              }}
-              title="系统设置"
-              data-testid="header-settings-btn"
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-xs font-medium border transition-all duration-150 cursor-pointer ${
-                globalOverlay === 'settings'
-                  ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
-                  : 'og-btn-ghost'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">设置</span>
-            </button>
+            {/* 设置按钮（仅图标 + 悬浮玻璃提示） */}
+            <div className="og-tooltip-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsInitialSection('hub');
+                  setGlobalOverlay((prev) => (prev === 'settings' ? null : 'settings'));
+                }}
+                aria-label="系统设置"
+                data-testid="header-settings-btn"
+                className={`inline-flex items-center justify-center w-8 h-8 p-0 rounded-[10px] border transition-all duration-150 cursor-pointer ${
+                  globalOverlay === 'settings'
+                    ? 'bg-[#4d8eff]/20 border-[#4d8eff]/45 text-[#93c5fd] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
+                    : 'og-btn-ghost text-[#a6abba] hover:text-[#e6e9f2]'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <span className="og-tooltip-bubble" role="tooltip">系统设置</span>
+            </div>
 
             {/* 最右侧：用户头像（鼠标悬浮展开玻璃态下拉菜单） */}
             <div

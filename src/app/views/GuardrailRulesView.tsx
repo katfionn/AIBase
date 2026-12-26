@@ -28,6 +28,7 @@ import {
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { ConfirmModal } from '../components/platform/ConfirmModal';
 import { OgSelect } from '../components/obsidian/OgSelect';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 const SCOPE_LABEL: Record<GuardrailRule['scope'], string> = {
   all: '全部能力',
@@ -795,7 +796,7 @@ export function GuardrailRulesView() {
                 className="w-full pl-8 pr-2.5 py-1.5 border border-[#D1D5DB] rounded focus:outline-none focus:border-[#2563EB]"
               />
             </div>
-            <select
+            <GlassSelect
               value={logStageFilter}
               onChange={(e) => {
                 setLogStageFilter(e.target.value as '' | 'input' | 'output');
@@ -806,8 +807,8 @@ export function GuardrailRulesView() {
               <option value="">全部检测阶段</option>
               <option value="input">输入阶段</option>
               <option value="output">输出阶段</option>
-            </select>
-            <select
+            </GlassSelect>
+            <GlassSelect
               value={logActionFilter}
               onChange={(e) => {
                 setLogActionFilter(e.target.value as '' | GuardrailRule['action']);
@@ -819,7 +820,7 @@ export function GuardrailRulesView() {
               <option value="block">已阻断</option>
               <option value="mask">已脱敏</option>
               <option value="warn">仅告警</option>
-            </select>
+            </GlassSelect>
           </div>
 
           <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
@@ -924,7 +925,7 @@ export function GuardrailRulesView() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">策略分类</label>
-                  <select
+                  <GlassSelect
                     value={form.category}
                     onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as GuardrailCategory }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -934,11 +935,11 @@ export function GuardrailRulesView() {
                     <option value="prompt_injection">注入防御</option>
                     <option value="rate_limit">长度限流</option>
                     <option value="output_compliance">输出审查</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">检测阶段</label>
-                  <select
+                  <GlassSelect
                     value={form.stage}
                     onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value as GuardrailStage }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -946,11 +947,11 @@ export function GuardrailRulesView() {
                     <option value="both">输入+输出</option>
                     <option value="input">仅输入</option>
                     <option value="output">仅输出</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">风险等级</label>
-                  <select
+                  <GlassSelect
                     value={form.severity}
                     onChange={(e) => setForm((f) => ({ ...f, severity: e.target.value as GuardrailSeverity }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -959,14 +960,14 @@ export function GuardrailRulesView() {
                     <option value="high">高危</option>
                     <option value="medium">中危</option>
                     <option value="low">低危</option>
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">检测引擎</label>
-                  <select
+                  <GlassSelect
                     value={form.matchType}
                     onChange={(e) => setForm((f) => ({ ...f, matchType: e.target.value as GuardrailMatchType }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -976,11 +977,11 @@ export function GuardrailRulesView() {
                     <option value="max_length">最大长度阈值</option>
                     <option value="regex">正则表达式</option>
                     <option value="keyword">关键词词库</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">能力模态</label>
-                  <select
+                  <GlassSelect
                     value={form.scope}
                     onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as GuardrailRule['scope'] }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -990,7 +991,7 @@ export function GuardrailRulesView() {
                     <option value="img">生图</option>
                     <option value="audio">音频</option>
                     <option value="video">视频</option>
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 
@@ -1059,7 +1060,7 @@ export function GuardrailRulesView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#374151] mb-1">命中处置动作</label>
-                  <select
+                  <GlassSelect
                     value={form.action}
                     onChange={(e) => setForm((f) => ({ ...f, action: e.target.value as GuardrailRule['action'] }))}
                     className="w-full px-2.5 py-2 border border-[#D1D5DB] rounded-md bg-white"
@@ -1067,7 +1068,7 @@ export function GuardrailRulesView() {
                     <option value="block">阻断请求</option>
                     <option value="mask">自动脱敏</option>
                     <option value="warn">仅记录告警</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 {form.action === 'mask' && (
                   <div>

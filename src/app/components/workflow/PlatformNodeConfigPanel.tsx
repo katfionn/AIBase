@@ -3,6 +3,7 @@ import { Node } from '@xyflow/react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { PLATFORM_AI_CAPABILITIES, PLATFORM_APPS, PLATFORM_PRESETS } from '../../data/platform';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface PlatformNodeConfigPanelProps {
   selectedNode: Node | null;
@@ -91,7 +92,7 @@ export function PlatformNodeConfigPanel({
 
             <div>
               <label className="block text-xs text-white/60 mb-2">切换 AI 能力</label>
-              <select
+              <GlassSelect
                 value={nodeData.capabilityId}
                 onChange={(e) => update({ capabilityId: e.target.value })}
                 className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -101,12 +102,12 @@ export function PlatformNodeConfigPanel({
                     {c.id} — {c.name}
                   </option>
                 ))}
-              </select>
+              </GlassSelect>
             </div>
 
             <div>
               <label className="block text-xs text-white/60 mb-2">引入提示词预设</label>
-              <select
+              <GlassSelect
                 value={nodeData.presetId || ''}
                 onChange={(e) => update({ presetId: e.target.value })}
                 className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -115,7 +116,7 @@ export function PlatformNodeConfigPanel({
                 {PLATFORM_PRESETS.map((p) => (
                   <option key={p.id} value={p.id} className="bg-[#0a0a0a]">{p.name}</option>
                 ))}
-              </select>
+              </GlassSelect>
             </div>
 
             <div>
@@ -183,7 +184,7 @@ export function PlatformNodeConfigPanel({
 
             <div>
               <label className="block text-xs text-white/60 mb-2">切换调用应用</label>
-              <select
+              <GlassSelect
                 value={nodeData.appId}
                 onChange={(e) => update({ appId: e.target.value })}
                 className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -193,7 +194,7 @@ export function PlatformNodeConfigPanel({
                     {a.id} — {a.name}
                   </option>
                 ))}
-              </select>
+              </GlassSelect>
             </div>
 
             <div>

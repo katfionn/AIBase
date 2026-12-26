@@ -22,6 +22,7 @@ import {
   MODEL_HYPERPARAM_REGISTRY,
   type HyperparamSchemaSpec as HyperparamRegistrySpec,
 } from '../../utils/modelConfigRegistry';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface Props {
   modelType: ModelType;
@@ -310,7 +311,7 @@ function ParamValueControl({
       : [{ value: strVal, label: strVal }, ...spec.enumOptions];
     return (
       <div className="flex-1 min-w-0">
-        <select
+        <GlassSelect
           disabled={disabled}
           value={strVal}
           onChange={(e) => onChangeValue(e.target.value)}
@@ -322,7 +323,7 @@ function ParamValueControl({
               {opt.label}
             </option>
           ))}
-        </select>
+        </GlassSelect>
       </div>
     );
   }
@@ -454,7 +455,7 @@ function CustomTypeMiniSelect({
   onChange: (next: ModelHyperparamValueType) => void;
 }) {
   return (
-    <select
+    <GlassSelect
       disabled={disabled}
       value={value}
       onChange={(e) => onChange(e.target.value as ModelHyperparamValueType)}
@@ -466,7 +467,7 @@ function CustomTypeMiniSelect({
       <option value="integer">整数</option>
       <option value="boolean">布尔</option>
       <option value="string_array">数组</option>
-    </select>
+    </GlassSelect>
   );
 }
 

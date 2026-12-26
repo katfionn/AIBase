@@ -54,6 +54,7 @@ import { EvaluationDiffDrawer } from './EvaluationDiffDrawer';
 import { GroupedModelSelect } from './GroupedModelSelect';
 import { ProviderIcon } from './ProviderIcon';
 import { getModelReadiness, normalizeModelConfig } from '../../utils/modelConfigRegistry';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 const EVALUATOR_OPTIONS: Array<{
   id: EvaluationEvaluatorType;
@@ -1411,10 +1412,10 @@ export function ModelEvaluationPanel() {
                           setRequireValidJson(bm.id === 'builtin_json_structured');
                           if (bm.audioSubtask) setAudioSubtask(bm.audioSubtask);
                         }}
-                        className={`p-2.5 rounded-lg border text-left cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           selectedBenchmarkId === bm.id
-                            ? 'border-blue-600 bg-white'
-                            : 'border-slate-200 bg-white/70 hover:bg-white'
+                            ? 'border-[#4d8eff]/60 bg-[#4d8eff]/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                            : 'border-white/[0.10] bg-white/[0.03] hover:bg-white/[0.07] hover:border-[#b1c6f9]/28'
                         }`}
                       >
                         <div className="font-semibold text-slate-900 flex items-center justify-between">
@@ -1428,7 +1429,7 @@ export function ModelEvaluationPanel() {
                     ))}
                   </div>
                 ) : (
-                  <select
+                  <GlassSelect
                     value={selectedDatasetId}
                     onChange={(e) => setSelectedDatasetId(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
@@ -1442,7 +1443,7 @@ export function ModelEvaluationPanel() {
                         </option>
                       ))
                     )}
-                  </select>
+                  </GlassSelect>
                 )}
               </div>
 
@@ -1453,7 +1454,7 @@ export function ModelEvaluationPanel() {
                     <Sparkles className="w-3.5 h-3.5 text-blue-600" /> 4. 评估器模板与评分准则
                   </label>
                   {modalityEvaluators.length > 0 && (
-                    <select
+                    <GlassSelect
                       value={evaluatorTemplateId}
                       onChange={(e) => applyEvaluatorTemplate(e.target.value)}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-700"
@@ -1464,7 +1465,7 @@ export function ModelEvaluationPanel() {
                           {tpl.name}（≥{tpl.passThreshold ?? 75}分）
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   )}
                 </div>
 
@@ -1571,7 +1572,7 @@ export function ModelEvaluationPanel() {
                     <>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-1">画面比例</label>
-                        <select
+                        <GlassSelect
                           value={modalityParams.aspectRatio || '1:1'}
                           onChange={(e) => setModalityParams((p) => ({ ...p, aspectRatio: e.target.value }))}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
@@ -1579,11 +1580,11 @@ export function ModelEvaluationPanel() {
                           <option value="1:1">1:1 电商主图</option>
                           <option value="16:9">16:9 横版海报</option>
                           <option value="3:4">3:4 竖版种草</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-1">输出分辨率</label>
-                        <select
+                        <GlassSelect
                           value={modalityParams.imageSize || '1024x1024'}
                           onChange={(e) => setModalityParams((p) => ({ ...p, imageSize: e.target.value }))}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
@@ -1591,7 +1592,7 @@ export function ModelEvaluationPanel() {
                           <option value="1024x1024">1024×1024</option>
                           <option value="1792x1024">1792×1024</option>
                           <option value="1024x1792">1024×1792</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     </>
                   )}
@@ -1600,25 +1601,25 @@ export function ModelEvaluationPanel() {
                     <>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-1">视频时长</label>
-                        <select
+                        <GlassSelect
                           value={modalityParams.videoDurationSec || 5}
                           onChange={(e) => setModalityParams((p) => ({ ...p, videoDurationSec: Number(e.target.value) }))}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                         >
                           <option value={5}>5 秒</option>
                           <option value={10}>10 秒</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-1">帧率 / 画幅</label>
-                        <select
+                        <GlassSelect
                           value={modalityParams.aspectRatio || '16:9'}
                           onChange={(e) => setModalityParams((p) => ({ ...p, aspectRatio: e.target.value }))}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                         >
                           <option value="16:9">16:9 · 24fps</option>
                           <option value="9:16">9:16 竖屏 · 24fps</option>
-                        </select>
+                        </GlassSelect>
                       </div>
                     </>
                   )}
@@ -1626,7 +1627,7 @@ export function ModelEvaluationPanel() {
                   {modality === 'audio' && (
                     <div className="col-span-2">
                       <label className="block text-[11px] text-slate-500 mb-1">音色配置（TTS）</label>
-                      <select
+                      <GlassSelect
                         value={modalityParams.audioVoice || 'zh_female_warm'}
                         onChange={(e) => setModalityParams((p) => ({ ...p, audioVoice: e.target.value }))}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
@@ -1634,14 +1635,14 @@ export function ModelEvaluationPanel() {
                         <option value="zh_female_warm">温润女声（客服/播报）</option>
                         <option value="alloy">Alloy（中英通用）</option>
                         <option value="nova">Nova（活力种草）</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                   )}
 
                   {modality === 'retrieval' && (
                     <div className="col-span-2">
                       <label className="block text-[11px] text-slate-500 mb-1">检索评估窗口 Top-K</label>
-                      <select
+                      <GlassSelect
                         value={modalityParams.retrievalTopK || 3}
                         onChange={(e) => setModalityParams((p) => ({ ...p, retrievalTopK: Number(e.target.value) }))}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
@@ -1649,7 +1650,7 @@ export function ModelEvaluationPanel() {
                         <option value={3}>Top-3（Recall@3 / NDCG@3）</option>
                         <option value={5}>Top-5（Recall@5 / NDCG@5）</option>
                         <option value={10}>Top-10（Recall@10 / NDCG@10）</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                   )}
                 </div>

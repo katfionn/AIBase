@@ -20,6 +20,7 @@ import { TASK_ERROR_CODES, type AppType, type DatasetSample, type TaskRecord, ty
 import { DataTableFooter } from '../components/platform/DataTableFooter';
 import { inferModalityFromModel } from '../utils/multimodalEvaluation';
 import { OgSelect } from '../components/obsidian/OgSelect';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 const APP_TYPE_LABEL: Record<AppType, string> = {
   simple: '简单应用',
@@ -332,7 +333,7 @@ export function TaskManagementView() {
             <div>
               <label className="block text-xs text-[#6B7280] mb-1">报错代码</label>
               <div className="flex items-center gap-2">
-                <select
+                <GlassSelect
                   value={errorCodeQuery}
                   onChange={(e) => {
                     setErrorCodeQuery(e.target.value);
@@ -346,7 +347,7 @@ export function TaskManagementView() {
                       {ec.code}
                     </option>
                   ))}
-                </select>
+                </GlassSelect>
                 <button
                   type="button"
                   onClick={handleResetFilters}
@@ -952,7 +953,7 @@ export function TaskManagementView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[#4B5563] font-medium mb-1">目标数据集</label>
-                  <select
+                  <GlassSelect
                     value={flowDatasetId}
                     onChange={(e) => setFlowDatasetId(e.target.value)}
                     className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -962,11 +963,11 @@ export function TaskManagementView() {
                         {ds.name} ({ds.type.toUpperCase()})
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block text-[#4B5563] font-medium mb-1">样本质量分级</label>
-                  <select
+                  <GlassSelect
                     value={flowQuality}
                     onChange={(e) => setFlowQuality(e.target.value as DatasetSample['quality'])}
                     className="w-full px-2.5 py-1.5 border border-[#D1D5DB] rounded bg-white"
@@ -974,7 +975,7 @@ export function TaskManagementView() {
                     <option value="gold">精选</option>
                     <option value="verified">已审核</option>
                     <option value="needs_review">待复核</option>
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 

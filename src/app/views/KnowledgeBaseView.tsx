@@ -34,6 +34,7 @@ import { DEFAULT_ICON_BY_KEY } from '../utils/appIcons';
 import { GroupedModelSelect } from '../components/models/GroupedModelSelect';
 import { ProviderIcon } from '../components/models/ProviderIcon';
 import { getModelReadiness } from '../utils/modelConfigRegistry';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 type KbSection = 'docs' | 'retrieval' | 'apps' | 'settings';
 type ImportSourceType = 'file' | 'text' | 'qa';
@@ -713,7 +714,7 @@ export function KnowledgeBaseView() {
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">默认检索策略</label>
-                    <select
+                    <GlassSelect
                       value={createKbForm.retrievalMode}
                       onChange={(e) =>
                         setCreateKbForm((f) => ({
@@ -726,7 +727,7 @@ export function KnowledgeBaseView() {
                       <option value="hybrid">混合检索</option>
                       <option value="vector">向量检索</option>
                       <option value="fulltext">全文检索</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -1134,7 +1135,7 @@ export function KnowledgeBaseView() {
                     <div className="space-y-3">
                       <div>
                         <label className="block font-medium text-slate-700 mb-1">分段标识符</label>
-                        <select
+                        <GlassSelect
                           value={chunkDelimiter}
                           onChange={(e) => setChunkDelimiter(e.target.value)}
                           className="w-full h-9 px-2.5 border border-slate-200 rounded-lg bg-white font-mono"
@@ -1143,7 +1144,7 @@ export function KnowledgeBaseView() {
                           <option value="\n">单换行 \n</option>
                           <option value="。">中文句号 。</option>
                           <option value="###">Markdown 标题 ###</option>
-                        </select>
+                        </GlassSelect>
                       </div>
 
                       <div>
@@ -1307,7 +1308,7 @@ export function KnowledgeBaseView() {
                       className="h-8 pl-8 pr-3 w-56 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
                     />
                   </div>
-                  <select
+                  <GlassSelect
                     value={docStatusFilter}
                     onChange={(e) => {
                       setDocStatusFilter(e.target.value as 'all' | 'enabled' | 'disabled');
@@ -1318,7 +1319,7 @@ export function KnowledgeBaseView() {
                     <option value="all">全部状态</option>
                     <option value="enabled">已启用</option>
                     <option value="disabled">已禁用</option>
-                  </select>
+                  </GlassSelect>
                 </div>
 
                 {selectedDocIds.length > 0 && (
@@ -1983,7 +1984,7 @@ export function KnowledgeBaseView() {
                     </div>
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">默认检索模式</label>
-                      <select
+                      <GlassSelect
                         value={settingsForm.retrievalMode}
                         onChange={(e) =>
                           setSettingsForm({
@@ -1996,7 +1997,7 @@ export function KnowledgeBaseView() {
                         <option value="hybrid">混合检索</option>
                         <option value="vector">向量检索</option>
                         <option value="fulltext">全文检索</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                   </div>
 

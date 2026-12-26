@@ -3,6 +3,7 @@ import { X, Send, Copy, Terminal, CheckCircle2, AlertTriangle } from 'lucide-rea
 import { toast } from 'sonner';
 import { usePlatform } from '../../store/platformStore';
 import { getAppEndpoints, type AppType, type BusinessLine } from '../../types/platform';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface Props {
   biz: BusinessLine;
@@ -241,7 +242,7 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">选择调用端点</label>
-              <select
+              <GlassSelect
                 value={selectedIdx}
                 onChange={(e) => setSelectedIdx(Number(e.target.value))}
                 className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg font-mono text-xs"
@@ -251,7 +252,7 @@ export function ApiPlaygroundModal({ biz, onClose }: Props) {
                     {ep.label}
                   </option>
                 ))}
-              </select>
+              </GlassSelect>
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Authorization Bearer Token（可修改测试鉴权拦截）</label>

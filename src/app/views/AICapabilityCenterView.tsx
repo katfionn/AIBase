@@ -18,6 +18,7 @@ import {
   getParamDisplayLabel,
   listModelDownstreamHyperparams,
 } from '../utils/modelGovernance';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 const CATEGORY_META: Record<
   CapabilityCategory,
@@ -989,7 +990,7 @@ export function PresetManagementView() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">适用模态分类</label>
-                <select
+                <GlassSelect
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value as PromptPreset['category'] })}
                   className="w-full h-9 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
@@ -999,7 +1000,7 @@ export function PresetManagementView() {
                   <option value="video">视频生成</option>
                   <option value="audio">音频生成</option>
                   <option value="general">通用预设</option>
-                </select>
+                </GlassSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">

@@ -36,6 +36,7 @@ import {
   resolveEvalAssetUrl,
   sanitizeMediaUrl,
 } from '../utils/multimodalEvaluation';
+import { GlassSelect } from '../components/obsidian/GlassSelect';
 
 type DatasetSection = 'samples' | 'export' | 'versions' | 'settings';
 type ExportFormat = 'openai_jsonl' | 'alpaca' | 'sharegpt' | 'dpo_jsonl';
@@ -891,7 +892,7 @@ export function DatasetManagementView() {
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">数据集类型</label>
-                    <select
+                    <GlassSelect
                       value={createForm.type}
                       onChange={(e) => {
                         const t = e.target.value as DatasetType;
@@ -907,11 +908,11 @@ export function DatasetManagementView() {
                       <option value="sft">SFT 指令精调</option>
                       <option value="dpo">DPO 偏好对齐</option>
                       <option value="multimodal">多模态评测</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">适用模态</label>
-                    <select
+                    <GlassSelect
                       value={createForm.modality}
                       onChange={(e) => setCreateForm((f) => ({ ...f, modality: e.target.value as EvaluationModality }))}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -921,11 +922,11 @@ export function DatasetManagementView() {
                           {MODALITY_META[m].label}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">默认导出格式</label>
-                    <select
+                    <GlassSelect
                       value={createForm.format}
                       onChange={(e) => setCreateForm((f) => ({ ...f, format: e.target.value as ExportFormat }))}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -934,7 +935,7 @@ export function DatasetManagementView() {
                       <option value="alpaca">Alpaca 指令格式 (JSON)</option>
                       <option value="sharegpt">ShareGPT 对话格式 (JSONL)</option>
                       <option value="dpo_jsonl">DPO 偏好对 (JSONL)</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
                 <div>
@@ -1188,7 +1189,7 @@ export function DatasetManagementView() {
                     ))}
                   </div>
 
-                  <select
+                  <GlassSelect
                     value={sourceFilter}
                     onChange={(e) => {
                       setSourceFilter(e.target.value as 'all' | 'task' | 'import' | 'manual');
@@ -1200,7 +1201,7 @@ export function DatasetManagementView() {
                     <option value="task">任务回流</option>
                     <option value="import">文件导入</option>
                     <option value="manual">手工录入</option>
-                  </select>
+                  </GlassSelect>
                 </div>
 
                 <button
@@ -1513,7 +1514,7 @@ export function DatasetManagementView() {
 
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1.5">目标训练格式</label>
-                    <select
+                    <GlassSelect
                       value={exportFormat}
                       onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -1522,7 +1523,7 @@ export function DatasetManagementView() {
                       <option value="alpaca">Alpaca 指令格式 (JSON)</option>
                       <option value="sharegpt">ShareGPT 对话格式 (JSONL)</option>
                       <option value="dpo_jsonl">DPO 偏好对 (JSONL)</option>
-                    </select>
+                    </GlassSelect>
                   </div>
 
                   <div className="space-y-3 pt-2 border-t border-gray-100">
@@ -1738,7 +1739,7 @@ export function DatasetManagementView() {
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">数据集类型</label>
-                    <select
+                    <GlassSelect
                       value={settingsForm.type}
                       onChange={(e) => setSettingsForm((f) => ({ ...f, type: e.target.value as DatasetType }))}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -1746,11 +1747,11 @@ export function DatasetManagementView() {
                       <option value="sft">SFT 指令精调</option>
                       <option value="dpo">DPO 偏好对齐</option>
                       <option value="multimodal">多模态评测</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">适用模态</label>
-                    <select
+                    <GlassSelect
                       value={settingsForm.modality}
                       onChange={(e) => setSettingsForm((f) => ({ ...f, modality: e.target.value as EvaluationModality }))}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -1760,11 +1761,11 @@ export function DatasetManagementView() {
                           {MODALITY_META[m].label}
                         </option>
                       ))}
-                    </select>
+                    </GlassSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">默认导出格式</label>
-                    <select
+                    <GlassSelect
                       value={settingsForm.format}
                       onChange={(e) => setSettingsForm((f) => ({ ...f, format: e.target.value as ExportFormat }))}
                       className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-blue-500"
@@ -1773,7 +1774,7 @@ export function DatasetManagementView() {
                       <option value="alpaca">Alpaca 指令格式 (JSON)</option>
                       <option value="sharegpt">ShareGPT 对话格式 (JSONL)</option>
                       <option value="dpo_jsonl">DPO 偏好对 (JSONL)</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
                 <div>
@@ -2136,7 +2137,7 @@ export function DatasetManagementView() {
                         className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
                       />
                     </div>
-                    <select
+                    <GlassSelect
                       value={taskStatusFilter}
                       onChange={(e) => setTaskStatusFilter(e.target.value as 'all' | 'completed' | 'failed')}
                       className="px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
@@ -2144,7 +2145,7 @@ export function DatasetManagementView() {
                       <option value="completed">已完成任务</option>
                       <option value="failed">失败任务</option>
                       <option value="all">全部状态</option>
-                    </select>
+                    </GlassSelect>
                     <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
                       <input
                         type="checkbox"
@@ -2158,7 +2159,7 @@ export function DatasetManagementView() {
 
                   <div className="flex items-center gap-2 text-xs">
                     <span className="text-gray-500">入库初始状态：</span>
-                    <select
+                    <GlassSelect
                       value={importQuality}
                       onChange={(e) => setImportQuality(e.target.value as DatasetSample['quality'])}
                       className="px-2.5 py-1 text-xs border border-gray-200 rounded-lg bg-white"
@@ -2166,7 +2167,7 @@ export function DatasetManagementView() {
                       <option value="needs_review">待复核</option>
                       <option value="verified">已审核</option>
                       <option value="gold">精选</option>
-                    </select>
+                    </GlassSelect>
                   </div>
                 </div>
 
@@ -2316,7 +2317,7 @@ export function DatasetManagementView() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">
                       <span className="text-gray-600">入库初始状态：</span>
-                      <select
+                      <GlassSelect
                         value={importQuality}
                         onChange={(e) => setImportQuality(e.target.value as DatasetSample['quality'])}
                         className="px-2.5 py-1 text-xs border border-gray-200 rounded-lg bg-white"
@@ -2324,7 +2325,7 @@ export function DatasetManagementView() {
                         <option value="needs_review">待复核</option>
                         <option value="verified">已审核</option>
                         <option value="gold">精选</option>
-                      </select>
+                      </GlassSelect>
                     </div>
                     <button
                       type="button"
@@ -2473,7 +2474,7 @@ export function DatasetManagementView() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">归属业务线</label>
-                  <select
+                  <GlassSelect
                     value={newSampleForm.businessLine}
                     onChange={(e) => setNewSampleForm((f) => ({ ...f, businessLine: e.target.value }))}
                     className="w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
@@ -2484,7 +2485,7 @@ export function DatasetManagementView() {
                       </option>
                     ))}
                     <option value="平台标注">平台标注</option>
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">关联应用</label>
@@ -2497,7 +2498,7 @@ export function DatasetManagementView() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">质量等级</label>
-                  <select
+                  <GlassSelect
                     value={newSampleForm.quality}
                     onChange={(e) =>
                       setNewSampleForm((f) => ({ ...f, quality: e.target.value as DatasetSample['quality'] }))
@@ -2507,7 +2508,7 @@ export function DatasetManagementView() {
                     <option value="gold">精选</option>
                     <option value="verified">已审核</option>
                     <option value="needs_review">待复核</option>
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 

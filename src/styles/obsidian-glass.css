@@ -615,33 +615,40 @@ body.eco-mode .og-admin-root .fixed .bg-white {
 /* ==========================================================================
    Obsidian Glass Custom Select (veo.71.gold .glass-select-* Parity)
    ========================================================================== */
-.og-select-trigger {
+.og-select-trigger,
+.og-admin-root button.og-select-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: var(--og-bg-input);
-  border: 1px solid rgba(177, 198, 249, 0.16);
-  border-radius: 11px;
-  color: var(--og-text-primary);
+  background-color: var(--og-bg-input) !important;
+  border: 1px solid rgba(177, 198, 249, 0.16) !important;
+  border-radius: 10px;
+  color: var(--og-text-primary) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24) !important;
   cursor: pointer;
   outline: none;
   transition: border-color 180ms var(--og-ease-spring), background-color 160ms ease, box-shadow 200ms var(--og-ease-spring);
 }
 
-.og-select-trigger:hover:not(:disabled) {
-  border-color: rgba(77, 142, 255, 0.56);
-  background: rgba(16, 23, 40, 0.84);
+.og-select-trigger:hover:not(:disabled),
+.og-admin-root button.og-select-trigger:hover:not(:disabled) {
+  border-color: rgba(77, 142, 255, 0.56) !important;
+  background-color: rgba(16, 23, 40, 0.86) !important;
 }
 
 .og-select-trigger[data-open="true"],
-.og-select-trigger:focus-visible {
-  border-color: rgba(77, 142, 255, 0.85);
-  box-shadow: 0 0 0 3.5px rgba(77, 142, 255, 0.20);
+.og-select-trigger:focus-visible,
+.og-admin-root button.og-select-trigger[data-open="true"],
+.og-admin-root button.og-select-trigger:focus-visible {
+  border-color: rgba(77, 142, 255, 0.85) !important;
+  background-color: var(--og-bg-input-focus) !important;
+  box-shadow: 0 0 0 3.5px rgba(77, 142, 255, 0.20) !important;
 }
 
-.og-select-trigger:disabled {
-  opacity: 0.52;
+.og-select-trigger:disabled,
+.og-admin-root button.og-select-trigger:disabled {
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
@@ -1476,72 +1483,322 @@ body.eco-mode .og-admin-root .fixed .bg-white {
   outline: none !important;
 }
 
-/* Switch track OFF color & Checkbox/Radio Accent */
+/* Switch track OFF color */
 .og-admin-root .bg-slate-300,
 .og-admin-root .bg-\[\#D1D5DB\] {
   background-color: rgba(148, 163, 184, 0.28) !important;
 }
 
-.og-admin-root input[type="checkbox"],
-.og-admin-root input[type="radio"] {
-  accent-color: var(--og-primary);
+/* ==========================================================================
+   Bulletproof Attribute-Based Hover, Table Row & Light-Surface Guards
+   (Immune to Tailwind v4 / LightningCSS escape normalization differences)
+   ========================================================================== */
+.og-admin-root tbody > tr {
+  transition: background-color 140ms ease;
+}
+
+.og-admin-root tbody > tr:hover {
+  background-color: rgba(77, 142, 255, 0.085) !important;
+}
+
+.og-admin-root [class*="hover:bg-slate-50"]:hover,
+.og-admin-root [class*="hover:bg-gray-50"]:hover,
+.og-admin-root [class*="hover:bg-slate-100"]:hover,
+.og-admin-root [class*="hover:bg-gray-100"]:hover,
+.og-admin-root [class*="hover:bg-[#F9FAFB]"]:hover,
+.og-admin-root [class*="hover:bg-[#F3F4F6]"]:hover,
+.og-admin-root [class*="hover:bg-white"]:not([class*="hover:bg-white/"]):hover {
+  background-color: rgba(77, 142, 255, 0.11) !important;
+}
+
+.og-admin-root [class*="hover:bg-blue-50"]:hover,
+.og-admin-root [class*="hover:bg-blue-100"]:hover,
+.og-admin-root [class*="hover:bg-[#EFF6FF]"]:hover,
+.og-admin-root [class*="hover:bg-[#DBEAFE]"]:hover {
+  background-color: rgba(77, 142, 255, 0.20) !important;
+}
+
+.og-admin-root [class*="hover:bg-indigo-50"]:hover,
+.og-admin-root [class*="hover:bg-indigo-100"]:hover,
+.og-admin-root [class*="hover:bg-purple-50"]:hover {
+  background-color: rgba(99, 102, 241, 0.20) !important;
+}
+
+.og-admin-root [class*="hover:bg-emerald-50"]:hover,
+.og-admin-root [class*="hover:bg-emerald-100"]:hover,
+.og-admin-root [class*="hover:bg-green-50"]:hover {
+  background-color: rgba(16, 185, 129, 0.20) !important;
+}
+
+.og-admin-root [class*="hover:bg-amber-50"]:hover,
+.og-admin-root [class*="hover:bg-amber-100"]:hover {
+  background-color: rgba(245, 158, 11, 0.20) !important;
+}
+
+.og-admin-root [class*="hover:bg-red-50"]:hover,
+.og-admin-root [class*="hover:bg-rose-50"]:hover,
+.og-admin-root [class*="hover:bg-[#FEF2F2]"]:hover,
+.og-admin-root [class*="hover:bg-[#FEE2E2]"]:hover {
+  background-color: rgba(239, 68, 68, 0.20) !important;
+}
+
+/* Guarantee embedded white-opacity & hex pastel callouts/badges never flash bright */
+.og-admin-root [class*="bg-white/70"],
+.og-admin-root [class*="bg-white/60"],
+.og-admin-root [class*="bg-white/50"] {
+  background-color: rgba(7, 11, 22, 0.68) !important;
+  border-color: rgba(177, 198, 249, 0.14) !important;
+}
+
+.og-admin-root [class*="bg-white/80"],
+.og-admin-root [class*="bg-white/90"],
+.og-admin-root [class*="bg-white/95"] {
+  background-color: rgba(13, 20, 36, 0.56) !important;
+  border-color: rgba(177, 198, 249, 0.16) !important;
+}
+
+.og-admin-root [class*="bg-[#FFF7ED]"],
+.og-admin-root [class*="bg-[#FFFBEB]"] {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+.og-admin-root [class*="border-[#FED7AA]"],
+.og-admin-root [class*="border-[#FDE68A]"] {
+  border-color: rgba(251, 191, 36, 0.34) !important;
+}
+
+.og-admin-root [class*="text-[#C2410C]"] {
+  color: #fdba74 !important;
+}
+
+.og-admin-root [class*="bg-[#FEF2F2]"] {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+.og-admin-root [class*="border-[#FECACA]"] {
+  border-color: rgba(248, 113, 113, 0.36) !important;
+}
+
+.og-admin-root [class*="bg-[#ECFDF5]"],
+.og-admin-root [class*="bg-[#F0FDF4]"] {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+.og-admin-root [class*="bg-[#EFF6FF]"] {
+  background-color: rgba(77, 142, 255, 0.14) !important;
+}
+
+/* ==========================================================================
+   Obsidian Glass Custom Checkboxes & Radios (Zero White Browser Squares)
+   ========================================================================== */
+.og-admin-root input[type="checkbox"] {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  padding: 0 !important;
+  border-radius: 5px !important;
+  background-color: rgba(9, 14, 26, 0.85) !important;
+  border: 1.5px solid rgba(177, 198, 249, 0.30) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36) !important;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  flex-shrink: 0;
   cursor: pointer;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  transition: background-color 150ms ease, border-color 160ms ease, box-shadow 180ms var(--og-ease-spring), transform 140ms var(--og-ease-spring-pop);
+}
+
+.og-admin-root input[type="checkbox"]:hover:not(:disabled) {
+  border-color: rgba(77, 142, 255, 0.72) !important;
+  background-color: rgba(77, 142, 255, 0.14) !important;
+}
+
+.og-admin-root input[type="checkbox"]:checked {
+  background-color: var(--og-primary) !important;
+  border-color: rgba(177, 198, 249, 0.65) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23001c46' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.8 7.3 5.6 10.1 11.4 3.9'/%3E%3C/svg%3E") !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 2px 10px rgba(77, 142, 255, 0.42) !important;
+}
+
+.og-admin-root input[type="checkbox"]:indeterminate {
+  background-color: var(--og-primary) !important;
+  border-color: rgba(177, 198, 249, 0.65) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23001c46' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M3.2 7h7.6'/%3E%3C/svg%3E") !important;
+}
+
+.og-admin-root input[type="checkbox"]:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(77, 142, 255, 0.28) !important;
+}
+
+.og-admin-root input[type="checkbox"]:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.og-admin-root input[type="checkbox"]:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.og-admin-root input[type="radio"] {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  background-color: rgba(9, 14, 26, 0.85) !important;
+  border: 1.5px solid rgba(177, 198, 249, 0.32) !important;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 160ms ease, background-color 150ms ease;
+}
+
+.og-admin-root input[type="radio"]:checked {
+  border-color: var(--og-primary) !important;
+  background-color: var(--og-primary) !important;
+  box-shadow: inset 0 0 0 3px #090e1a, 0 0 10px rgba(77, 142, 255, 0.45) !important;
 }
 
 /* Smooth hover & focus-visible interaction on secondary bordered buttons & form chips */
-.og-admin-root button.border-\[\#D1D5DB\]:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900),
-.og-admin-root button.border-gray-200:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900),
-.og-admin-root button.border-gray-300:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900) {
+.og-admin-root button.border-\[\#D1D5DB\]:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger),
+.og-admin-root button.border-gray-200:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger),
+.og-admin-root button.border-gray-300:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger) {
   background-color: rgba(255, 255, 255, 0.05) !important;
   border-color: rgba(177, 198, 249, 0.16) !important;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms var(--og-ease-spring);
 }
 
-.og-admin-root button.border-\[\#D1D5DB\]:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):hover:not(:disabled),
-.og-admin-root button.border-gray-200:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):hover:not(:disabled),
-.og-admin-root button.border-gray-300:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):hover:not(:disabled) {
+.og-admin-root button.border-\[\#D1D5DB\]:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger):hover:not(:disabled),
+.og-admin-root button.border-gray-200:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger):hover:not(:disabled),
+.og-admin-root button.border-gray-300:not(.bg-blue-600):not(.bg-red-600):not(.bg-slate-900):not(.og-select-trigger):hover:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.11) !important;
   border-color: rgba(177, 198, 249, 0.32) !important;
   color: #ffffff !important;
 }
 
-.og-admin-root button.border-\[\#D1D5DB\]:active:not(:disabled),
-.og-admin-root button.border-gray-200:active:not(:disabled),
-.og-admin-root button.border-gray-300:active:not(:disabled) {
+.og-admin-root button.border-\[\#D1D5DB\]:not(.og-select-trigger):active:not(:disabled),
+.og-admin-root button.border-gray-200:not(.og-select-trigger):active:not(:disabled),
+.og-admin-root button.border-gray-300:not(.og-select-trigger):active:not(:disabled) {
   transform: scale(0.985);
 }
 
-/* Range slider dark-glass track */
+/* ==========================================================================
+   Obsidian Glass Range Sliders (Zero Native Browser Sliders)
+   ========================================================================== */
 .og-admin-root input[type="range"] {
-  appearance: none;
-  -webkit-appearance: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  height: 6px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, rgba(77, 142, 255, 0.34), rgba(177, 198, 249, 0.18)) !important;
+  border: 1px solid rgba(177, 198, 249, 0.16) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42) !important;
+  cursor: pointer;
+  outline: none !important;
+  transition: border-color 160ms ease, box-shadow 180ms ease;
+}
+
+.og-admin-root input[type="range"]:hover:not(:disabled) {
+  border-color: rgba(77, 142, 255, 0.48) !important;
+}
+
+.og-admin-root input[type="range"]:focus-visible {
+  box-shadow: 0 0 0 3px rgba(77, 142, 255, 0.24) !important;
+}
+
+.og-admin-root input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: rgba(177, 198, 249, 0.20);
+  background: transparent;
 }
+
 .og-admin-root input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 17px;
-  height: 17px;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
   border-radius: 999px;
-  background: var(--og-primary);
+  background: radial-gradient(circle at 35% 30%, #93c5fd 0%, var(--og-primary) 58%, #2563eb 100%);
   border: 2px solid #e6e9f2;
-  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.50);
+  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.56), 0 0 0 1px rgba(0, 28, 70, 0.35);
   cursor: pointer;
-  transition: transform 160ms var(--og-ease-spring-pop);
+  transition: transform 160ms var(--og-ease-spring-pop), box-shadow 160ms ease;
 }
+
 .og-admin-root input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+  transform: scale(1.16);
+  box-shadow: 0 0 0 4px rgba(77, 142, 255, 0.24), 0 4px 14px rgba(77, 142, 255, 0.65);
 }
-.og-admin-root input[type="range"]::-moz-range-thumb {
-  width: 17px;
-  height: 17px;
+
+.og-admin-root input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(177, 198, 249, 0.18);
+}
+
+.og-admin-root input[type="range"]::-moz-range-progress {
+  height: 6px;
   border-radius: 999px;
   background: var(--og-primary);
+}
+
+.og-admin-root input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #93c5fd 0%, var(--og-primary) 58%, #2563eb 100%);
   border: 2px solid #e6e9f2;
-  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.50);
+  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.56);
   cursor: pointer;
+}
+
+/* ==========================================================================
+   Obsidian Glass Hover Tooltip (Icon-only Header & Action Controls)
+   ========================================================================== */
+.og-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.og-tooltip-bubble {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translate3d(-50%, -4px, 0) scale(0.95);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 80;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #e6e9f2;
+  background: rgba(10, 14, 26, 0.96);
+  border: 1px solid rgba(177, 198, 249, 0.28);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 12px 32px rgba(0, 0, 0, 0.60);
+  transition: opacity 160ms ease, transform 180ms var(--og-ease-spring-pop);
+}
+
+.og-tooltip-wrap:hover .og-tooltip-bubble,
+.og-tooltip-wrap:focus-within .og-tooltip-bubble {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
 }
 
 /* React Flow dark canvas overrides */

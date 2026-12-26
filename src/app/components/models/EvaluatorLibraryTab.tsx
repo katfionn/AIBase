@@ -20,6 +20,7 @@ import {
   BUILTIN_EVALUATORS,
   MODALITY_META,
 } from '../../utils/multimodalEvaluation';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface EvaluatorLibraryTabProps {
   evaluators: EvaluationEvaluatorTemplate[];
@@ -340,7 +341,7 @@ export function EvaluatorLibraryTab({
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">适用模态</label>
-                  <select
+                  <GlassSelect
                     value={modality}
                     onChange={(e) => setModality(e.target.value as EvaluationModality)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-800"
@@ -350,14 +351,14 @@ export function EvaluatorLibraryTab({
                         {MODALITY_META[mod].label}（{MODALITY_META[mod].keyMetricLabel}）
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">评分引擎形态</label>
-                  <select
+                  <GlassSelect
                     value={evaluatorType}
                     onChange={(e) => setEvaluatorType(e.target.value as EvaluationEvaluatorType)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-800"
@@ -367,7 +368,7 @@ export function EvaluatorLibraryTab({
                         {label}
                       </option>
                     ))}
-                  </select>
+                  </GlassSelect>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">通过分数线（0–100）</label>

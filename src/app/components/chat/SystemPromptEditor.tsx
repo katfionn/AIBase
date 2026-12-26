@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Save, RotateCcw } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { GlassSelect } from '../obsidian/GlassSelect';
 
 interface SystemPromptEditorProps {
   value: string;
@@ -69,7 +70,7 @@ export function SystemPromptEditor({ value, onSave }: SystemPromptEditorProps) {
       {/* Preset Selector */}
       <div>
         <label className="block text-xs text-white/60 mb-1">预设模板</label>
-        <select
+        <GlassSelect
           onChange={(e) => handlePresetChange(e.target.value)}
           className="w-full px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
         >
@@ -79,7 +80,7 @@ export function SystemPromptEditor({ value, onSave }: SystemPromptEditorProps) {
               {preset.label}
             </option>
           ))}
-        </select>
+        </GlassSelect>
       </div>
 
       {/* Prompt Textarea */}

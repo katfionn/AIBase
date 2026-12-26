@@ -23,49 +23,8 @@ code, pre, .font-mono {
   font-variant-numeric: tabular-nums;
 }
 
-/* Clean subtle scrollbar for light enterprise console */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+/* Scrollbar and React Flow styles are managed by obsidian-glass.css */
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.16);
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.28);
-}
-
-/* React Flow light studio overrides */
-.react-flow__controls {
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
-  border: 1px solid #e5e7eb !important;
-  border-radius: 8px !important;
-  overflow: hidden;
-}
-
-.react-flow__controls-button {
-  background: #ffffff !important;
-  color: #374151 !important;
-  border-bottom: 1px solid #f3f4f6 !important;
-}
-
-.react-flow__controls-button:hover {
-  background: #f9fafb !important;
-}
-
-.react-flow__minimap {
-  border: 1px solid #e5e7eb !important;
-  border-radius: 8px !important;
-  overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
-}
 
 @keyframes fade-in {
   from { opacity: 0; }
